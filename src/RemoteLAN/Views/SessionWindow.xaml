@@ -116,9 +116,24 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="SessionStatusText" Text="Connected • Low Latency Direct Socket Stream" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1" Text="RemoteLAN v1.4.0" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="RemoteLAN v1.5.0" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
             </Grid>
         </Border>
+
+        <!-- Reconnecting Overlay (Displayed during Windows sign-in / session transitions) -->
+        <Grid Grid.RowSpan="3" x:Name="ReconnectingOverlay" Visibility="Collapsed"
+              Background="#800F172A" Panel.ZIndex="950">
+            <Border Background="#FFFFFF" CornerRadius="10" BorderBrush="#CBD5E1" BorderThickness="1"
+                    Width="390" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22,20">
+                <StackPanel>
+                    <TextBlock x:Name="ReconnectingTitleText" Text="Reconnecting to Remote PC..." FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="ReconnectingDetailText" Text="Waiting for Windows sign-in / session transition to complete..." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <ProgressBar IsIndeterminate="True" Height="6" Foreground="#2563EB" Background="#E2E8F0" BorderThickness="0" Margin="0,0,0,16"/>
+                    <Button Content="Cancel &amp; Close" Height="34" Click="CancelReconnectBtn_Click"
+                            Background="#F1F5F9" Foreground="#334155" BorderBrush="#CBD5E1" BorderThickness="1" FontWeight="SemiBold" Cursor="Hand"/>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <!-- Quick OS Password Prompt Dialog Overlay -->
         <Grid Grid.RowSpan="3" x:Name="OsPasswordPromptOverlay" Visibility="Collapsed" 

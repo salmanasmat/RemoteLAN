@@ -1,5 +1,29 @@
 # Release Notes
 
+## [1.5.0] - 2026-12-01
+
+RemoteLAN **v1.5.0** introduces configurable and uncapped desktop streaming FPS (resolving [`#1`](https://github.com/salmanasmat/RemoteLAN/issues/1)), seamless post-unlock session auto-reconnect, a defense-in-depth lock-screen security guard for OS password auto-entry, and instant focus switching for already-active sessions.
+
+### 🚀 New Features
+- **Configurable & Uncapped Streaming FPS (`#1`)**: Replaced the hardcoded 15 FPS desktop stream cap with a live, user-configurable **Streaming Frame Rate (FPS)** selector in **Settings → General & System** (`15`, `24`, `30` default, `60 FPS`, or `Uncapped`) and persisted `StreamFps` in `settings.json`. Changes take effect immediately on active sessions without reconnecting.
+- **Expanded WebBridge FPS**: Added `60 FPS (Ultra Smooth)` option to Browser Access (WebBridge) streaming settings.
+- **Seamless Post-Unlock Auto-Reconnect**: Added a non-blocking **Reconnecting** overlay in `SessionWindow` and `ControllerClient.ReconnectAsync` that automatically reconnects when Windows transitions console sessions during sign-in (e.g., `Session 1 → Session 2`), resuming the viewer seamlessly without closing or re-typing the OS password.
+- **Active Session Window Focus**: Clicking a discovered PC card or pressing **Connect** for a PC that already has an open `SessionWindow` now immediately restores and focuses the existing session window instead of opening a duplicate connection and prompting for credentials.
+
+### ⚡ Improvements
+- **High-FPS Streaming Pipeline**: Reduced DXGI `AcquireNextFrame` timeout from `50 ms` to `8 ms`, added reusable `MemoryStream` encoding buffers in `JpegFrameEncoder`, bumped TCP socket buffers to `512 KB`, implemented drift-compensated frame pacing in `AgentServer`, added latest-frame-wins WPF UI coalescing in `SessionWindow`, and lowered mouse move throttling from `16 ms` to `8 ms`.
+- **Fast `< 0.5 s` Session 0 Supervisor Recovery**: Replaced the 5-second sleep loop in `DesktopManager.RunSessionZeroSupervisor` with `WaitForSingleObject(..., 500)` and clean stale-session termination when Windows shifts console sessions, freeing TCP port `9191` immediately.
+
+### 🐛 Bug Fixes & 🛡️ Security
+- **Fixed OS Password Typing Into Unlocked Apps (Security Fix)**:
+  - Hardened `DesktopManager.UnlockWithPassword` with pre-flight and post-wake desktop verification (`Winlogon` / `Screen-saver` only) so **zero keystrokes** are injected if the remote PC is already unlocked (preventing passwords from being typed into Excel, Notepad, or other focused apps).
+  - Extended `AuthResponse` with backward-compatible `IsLockScreenActive` so `SessionWindow` skips auto-unlock entirely when connecting to an unlocked PC.
+  - Moved host unlock execution onto a dedicated background thread so `SetThreadDesktop` never pollutes shared ThreadPool threads.
+- **Fixed Silent Background Launch Popping Up MainWindow**: Secondary background/autostart launches (`--background`, `--server`, `--minimized`) now exit silently without signaling `ShowMainWindow` when an instance is already running.
+
+### 🧪 Automated Verification
+- Expanded the automated xUnit test suite to **135 passing tests** (`0 Warnings`, `0 Errors` in Debug and Release), covering `StreamFps` persistence/clamping, `AuthResponse.IsLockScreenActive` backward compatibility, `UnlockWithPassword` locked/unlocked security guards, and active session target matching.
+
 ## [1.4.0] - 2026-09-24
 
 RemoteLAN **v1.4.0** introduces **RemoteLAN WebBridge** — instant browser-based remote control of this PC from any smartphone, tablet, or browser over LAN with zero client app installations, zero-typing QR code pairing, direct mobile touchscreen and full-screen trackpad engines, modern Light Mode dropdown controls, and chat window lifecycle hardening.

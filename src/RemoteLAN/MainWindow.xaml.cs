@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private ControllerClient? _pendingApprovalClient;
     private CancellationTokenSource? _pendingApprovalCts;
     private Views.HostChatWindow? _hostChatWindow;
+    private readonly List<SessionWindow> _activeSessionWindows = new();
 
     private bool _hasActiveNetwork = true;
 
@@ -867,8 +868,77 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RegisterSessionWindow(SessionWindow sessionWin)
+    {
+        _activeSessionWindows.Add(sessionWin);
+        sessionWin.Closed += (_, _) => _activeSessionWindows.Remove(sessionWin);
+    }
+
+    internal static bool IsSameSessionTarget(
+        string? existingMachineId,
+        string? existingIp,
+        int existingPort,
+        string? existingDisplayName,
+        string? candidateMachineId,
+        IEnumerable<string> candidateIps,
+        int candidatePort,
+        string? candidateDisplayName)
+    {
+        if (!string.IsNullOrWhiteSpace(existingMachineId) &&
+            !string.IsNullOrWhiteSpace(candidateMachineId) &&
+            string.Equals(existingMachineId, candidateMachineId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(existingIp) && existingPort == candidatePort)
+        {
+            foreach (var ip in candidateIps)
+            {
+                if (!string.IsNullOrWhiteSpace(ip) &&
+                    string.Equals(existingIp, ip, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(existingDisplayName) &&
+            !string.IsNullOrWhiteSpace(candidateDisplayName) &&
+            existingPort == candidatePort &&
+            string.Equals(existingDisplayName, candidateDisplayName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryActivateExistingSession(string? machineId, IEnumerable<string> ips, int port, string? displayName)
+    {
+        foreach (var win in _activeSessionWindows.ToArray())
+        {
+            if (IsSameSessionTarget(win.MachineId, win.TargetIp, win.TargetPort, win.RemoteDisplayName, machineId, ips, port, displayName))
+            {
+                win.BringToFront();
+                SetStatus($"Switched to active session: {win.RemoteDisplayName}", Color.FromRgb(16, 185, 129));
+                return true;
+            }
+        }
+        return false;
+    }
+
     private async Task HandleAgentCardClickAsync(DiscoveredAgent agent)
     {
+        var candidateIps = agent.Endpoints.Count > 0
+            ? agent.Endpoints.Select(e => e.IpAddress).Append(agent.IpAddress)
+            : new[] { agent.IpAddress };
+
+        if (TryActivateExistingSession(agent.MachineId, candidateIps, agent.Port, agent.MachineName))
+        {
+            return;
+        }
+
         // Check if we already have a saved password for this device
         if (_settingsManager.TryGetPassword(agent.MachineName, agent.IpAddress, out string savedPassword) && !string.IsNullOrWhiteSpace(savedPassword))
         {
@@ -944,6 +1014,7 @@ public partial class MainWindow : Window
 
                         SetStatus($"Connected to {displayName}", Color.FromRgb(16, 185, 129));
                         var sessionWin = new SessionWindow(client, displayName, $"{ip}:{port}", _settingsManager, ip, modalMachineId);
+                        RegisterSessionWindow(sessionWin);
                         sessionWin.Show();
                         SetStatus("Ready to connect", Color.FromRgb(16, 185, 129));
                     }
@@ -1278,6 +1349,7 @@ public partial class MainWindow : Window
             {
                 SetStatus($"Connected to {displayName}", Color.FromRgb(16, 185, 129));
                 var sessionWin = new SessionWindow(client, displayName, $"{ip}:{port}", _settingsManager, ip, machineId);
+                RegisterSessionWindow(sessionWin);
                 sessionWin.Show();
                 SetStatus("Ready to connect", Color.FromRgb(16, 185, 129));
                 return (true, null);
@@ -1351,7 +1423,19 @@ public partial class MainWindow : Window
             }
         }
 
-        string displayName = _discoveredAgents.FirstOrDefault(a => a.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase))?.MachineName ?? ip;
+        var matchedAgent = _discoveredAgents.FirstOrDefault(a =>
+            a.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase) ||
+            a.Endpoints.Any(ep => ep.IpAddress.Equals(ip, StringComparison.OrdinalIgnoreCase)));
+        string displayName = matchedAgent?.MachineName ?? ip;
+
+        var candidateIps = matchedAgent != null && matchedAgent.Endpoints.Count > 0
+            ? matchedAgent.Endpoints.Select(ep => ep.IpAddress).Append(ip)
+            : new[] { ip };
+
+        if (TryActivateExistingSession(matchedAgent?.MachineId, candidateIps, port, displayName))
+        {
+            return;
+        }
 
         ConnectRemoteBtn.IsEnabled = false;
         SetStatus($"Checking connection to {ip}...", Color.FromRgb(59, 130, 246));

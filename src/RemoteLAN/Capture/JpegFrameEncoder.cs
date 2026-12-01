@@ -8,6 +8,8 @@ public sealed class JpegFrameEncoder
 {
     private readonly ImageCodecInfo _jpegEncoder;
     private readonly EncoderParameters _encoderParameters;
+    private readonly MemoryStream _reusableStream = new(256 * 1024);
+    private readonly object _encodeLock = new();
 
     public int Quality { get; }
 
@@ -23,9 +25,12 @@ public sealed class JpegFrameEncoder
 
     public byte[] Encode(Bitmap bitmap)
     {
-        using var ms = new MemoryStream();
-        bitmap.Save(ms, _jpegEncoder, _encoderParameters);
-        return ms.ToArray();
+        lock (_encodeLock)
+        {
+            _reusableStream.SetLength(0);
+            bitmap.Save(_reusableStream, _jpegEncoder, _encoderParameters);
+            return _reusableStream.ToArray();
+        }
     }
 
     public void EncodeToStream(Bitmap bitmap, Stream destination)

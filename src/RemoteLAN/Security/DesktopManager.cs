@@ -69,7 +69,14 @@ public static class DesktopManager
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
     private const uint STILL_ACTIVE = 259;
+    private const uint WAIT_OBJECT_0 = 0x00000000;
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern bool GetUserObjectInformation(IntPtr hObj, int nIndex, StringBuilder pvInfo, uint nLength, out uint lpnLengthNeeded);
@@ -638,10 +645,17 @@ public static class DesktopManager
                         continue;
                     }
 
-                    // If active session shifted (e.g. from Session 1 to Session 2):
+                    // If active session shifted (e.g. from Session 1 to Session 2 during Windows sign-in):
                     if (hCurrentChildProcess != IntPtr.Zero && targetSessionId != currentSessionId)
                     {
-                        DiagnosticLogger.Log($"[Session0Supervisor] Target console session shifted from {currentSessionId} to {targetSessionId}. Re-targeting agent...");
+                        DiagnosticLogger.Log($"[Session0Supervisor] Target console session shifted from {currentSessionId} to {targetSessionId}. Terminating stale agent and re-targeting...");
+                        try
+                        {
+                            // Free TCP port 9191 immediately if the old logon-session agent is still lingering
+                            TerminateProcess(hCurrentChildProcess, 0);
+                            WaitForSingleObject(hCurrentChildProcess, 1000);
+                        }
+                        catch { }
                         try
                         {
                             CloseHandle(hCurrentChildProcess);
@@ -706,9 +720,21 @@ public static class DesktopManager
                         }
                     }
 
-                    for (int i = 0; i < 5 && !cancellationToken.IsCancellationRequested; i++)
+                    for (int i = 0; i < 10 && !cancellationToken.IsCancellationRequested; i++)
                     {
-                        Thread.Sleep(1000);
+                        if (hCurrentChildProcess != IntPtr.Zero)
+                        {
+                            // Wait up to 500ms for unexpected exit so we respawn in <0.5s instead of waiting 5s
+                            if (WaitForSingleObject(hCurrentChildProcess, 500) == WAIT_OBJECT_0)
+                            {
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            Thread.Sleep(500);
+                        }
+
                         if (GetTargetConsoleSessionId() != targetSessionId)
                         {
                             break;
@@ -779,6 +805,16 @@ public static class DesktopManager
 
     internal static bool? MockIsLockScreenActive;
 
+    /// <summary>
+    /// Returns true only when the given Windows desktop name corresponds to a lock / sign-in desktop.
+    /// </summary>
+    public static bool IsLockScreenDesktopName(string? desktopName)
+    {
+        if (string.IsNullOrWhiteSpace(desktopName)) return false;
+        return desktopName.Equals("Winlogon", StringComparison.OrdinalIgnoreCase) ||
+               desktopName.Equals("Screen-saver", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsLockScreenActive()
     {
         if (MockIsLockScreenActive.HasValue) return MockIsLockScreenActive.Value;
@@ -788,8 +824,7 @@ public static class DesktopManager
         {
             string name = GetDesktopName(hDesk);
             CloseDesktop(hDesk);
-            bool isLock = name.Equals("Winlogon", StringComparison.OrdinalIgnoreCase) ||
-                          name.Equals("Screen-saver", StringComparison.OrdinalIgnoreCase);
+            bool isLock = IsLockScreenDesktopName(name);
             _isLockScreenCached = isLock;
             return isLock;
         }
@@ -1240,14 +1275,33 @@ public static class DesktopManager
     /// <summary>
     /// Programmatically wakes the Windows lock screen and automatically inputs the provided OS password
     /// to authenticate the LogonUI credential provider and unlock the session.
+    /// Refuses to inject any keystrokes if the remote PC is already unlocked (not on Winlogon/Screen-saver).
     /// </summary>
     public static bool UnlockWithPassword(string password)
     {
         if (string.IsNullOrEmpty(password)) return false;
 
         using var scope = ImpersonateSystemScope();
-        EnsureThreadOnInputDesktop(out string desktopName);
-        Debug.WriteLine($"[DesktopManager] UnlockWithPassword starting on desktop: '{desktopName}'");
+
+        // Hard security guard #1: verify the remote PC is actually locked before injecting ANY keystroke or SAS.
+        if (MockIsLockScreenActive.HasValue)
+        {
+            if (!MockIsLockScreenActive.Value)
+            {
+                DiagnosticLogger.Log("[DesktopManager] UnlockWithPassword aborted: host is already unlocked (mock).");
+                return false;
+            }
+        }
+        else
+        {
+            bool attached = EnsureThreadOnInputDesktop(out string desktopName);
+            if (!attached || !IsLockScreenDesktopName(desktopName))
+            {
+                DiagnosticLogger.Log($"[DesktopManager] UnlockWithPassword aborted: host is already unlocked (desktop: '{desktopName}', attached: {attached}).");
+                return false;
+            }
+            Debug.WriteLine($"[DesktopManager] UnlockWithPassword starting on lock desktop: '{desktopName}'");
+        }
 
         // 1. First attempt official Secure Attention Sequence (SAS) if permitted (instant reliable wake)
         bool sasSent = false;
@@ -1273,8 +1327,25 @@ public static class DesktopManager
             Thread.Sleep(500);
         }
 
-        // Re-ensure desktop handle in case LogonUI transitioned desktops
-        EnsureThreadOnInputDesktop(out _);
+        // Hard security guard #2: re-verify lock screen is STILL active after wake delay
+        // (protects against local unlock race before we type the plaintext password).
+        if (MockIsLockScreenActive.HasValue)
+        {
+            if (!MockIsLockScreenActive.Value)
+            {
+                DiagnosticLogger.Log("[DesktopManager] UnlockWithPassword aborted after wake: host became unlocked (mock).");
+                return false;
+            }
+        }
+        else
+        {
+            bool stillAttached = EnsureThreadOnInputDesktop(out string postWakeDesktop);
+            if (!stillAttached || !IsLockScreenDesktopName(postWakeDesktop))
+            {
+                DiagnosticLogger.Log($"[DesktopManager] UnlockWithPassword aborted after wake: desktop transitioned to '{postWakeDesktop}'.");
+                return false;
+            }
+        }
 
         // 3. Ensure CapsLock is OFF so password character casing is not inverted
         try

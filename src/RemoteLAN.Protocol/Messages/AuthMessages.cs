@@ -40,6 +40,7 @@ public sealed class AuthResponse
     public string Message { get; set; } = string.Empty;
     public int ScreenWidth { get; set; }
     public int ScreenHeight { get; set; }
+    public bool IsLockScreenActive { get; set; }
 
     public byte[] Serialize()
     {
@@ -49,6 +50,7 @@ public sealed class AuthResponse
         writer.Write(Message ?? string.Empty);
         writer.Write(ScreenWidth);
         writer.Write(ScreenHeight);
+        writer.Write(IsLockScreenActive);
         writer.Flush();
         return ms.ToArray();
     }
@@ -57,12 +59,17 @@ public sealed class AuthResponse
     {
         using var ms = new MemoryStream(data);
         using var reader = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true);
-        return new AuthResponse
+        var resp = new AuthResponse
         {
             Success = reader.ReadBoolean(),
             Message = reader.ReadString(),
             ScreenWidth = reader.ReadInt32(),
             ScreenHeight = reader.ReadInt32()
         };
+        if (ms.Position < ms.Length)
+        {
+            resp.IsLockScreenActive = reader.ReadBoolean();
+        }
+        return resp;
     }
 }

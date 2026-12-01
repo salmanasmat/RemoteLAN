@@ -89,7 +89,24 @@ public partial class App : Application
         if (!isFirstInstance)
         {
             // Another instance is already running!
-            // Signal the running instance to reveal itself and come to the foreground, then exit.
+            // Only reveal the existing instance if the user manually launched the app (not a background/autostart launch).
+            bool isSilentBackgroundLaunch = e.Args.Any(arg =>
+                arg.Equals("--background", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("/background", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-background", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--server", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("/server", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-server", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--console-session", StringComparison.OrdinalIgnoreCase));
+
+            if (isSilentBackgroundLaunch)
+            {
+                Security.DiagnosticLogger.Log("[App.OnStartup] Another instance is already running; silent background launch exiting without showing UI.");
+                Shutdown();
+                return;
+            }
+
             Security.DiagnosticLogger.Log("[App.OnStartup] Another instance is already running; signaling show event and exiting.");
             try
             {

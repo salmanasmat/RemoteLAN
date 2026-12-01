@@ -25,11 +25,21 @@ public partial class SessionWindow : Window
     private bool _isFullscreen;
     private readonly Security.SettingsManager? _settingsManager;
     private readonly string? _targetIp;
+    private readonly int _targetPort;
     private readonly string? _machineId;
     private readonly string _remoteDisplayName;
     private bool _hasAutoUnlocked;
+    private bool _isReconnecting;
+    private CancellationTokenSource? _reconnectCts;
+    private System.Windows.Media.Imaging.BitmapSource? _pendingFrame;
+    private int _renderPending;
     private readonly ChatViewModel _chatViewModel = new();
     private readonly DispatcherTimer _typingHideTimer;
+
+    public string? TargetIp => _targetIp;
+    public int TargetPort => _targetPort;
+    public string? MachineId => _machineId;
+    public string RemoteDisplayName => _remoteDisplayName;
 
     public SessionWindow(ControllerClient client, string remoteDisplayName, string endpoint, Security.SettingsManager? settingsManager = null, string? targetIp = null, string? machineId = null)
     {
@@ -37,7 +47,8 @@ public partial class SessionWindow : Window
 
         _client = client;
         _settingsManager = settingsManager;
-        _targetIp = targetIp;
+        _targetIp = targetIp ?? client.LastHost;
+        _targetPort = client.LastPort > 0 ? client.LastPort : RemoteLAN.Protocol.Transport.ProtocolConstants.DefaultPort;
         _machineId = machineId;
         _remoteDisplayName = remoteDisplayName;
 
@@ -74,7 +85,7 @@ public partial class SessionWindow : Window
         Deactivated += async (s, e) => await ReleaseActiveInputsAsync();
         ViewportContainer.LostFocus += async (s, e) => await ReleaseActiveInputsAsync();
 
-        if (_settingsManager != null && _settingsManager.AutoEnterOsPasswordOnConnect)
+        if (_settingsManager != null && _settingsManager.AutoEnterOsPasswordOnConnect && _client.IsRemoteLockScreenActive)
         {
             if (_settingsManager.TryGetOsPassword(_machineId, _remoteDisplayName, _targetIp, out var savedPass))
             {
@@ -83,16 +94,41 @@ public partial class SessionWindow : Window
         }
     }
 
+    public void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+        Show();
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+        ViewportContainer.Focus();
+    }
+
     private bool _isUserClosing;
 
     private void Renderer_FrameReady(System.Windows.Media.Imaging.BitmapSource image)
     {
+        // Latest-frame-wins coalescing prevents WPF UI backlog and input lag at 60 FPS / Uncapped
+        Interlocked.Exchange(ref _pendingFrame, image);
+        if (Interlocked.Exchange(ref _renderPending, 1) != 0)
+        {
+            return;
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
-            ScreenViewport.Source = image;
+            Interlocked.Exchange(ref _renderPending, 0);
+            var latest = Interlocked.Exchange(ref _pendingFrame, null);
+            if (latest == null) return;
 
-            int frameWidth = image.PixelWidth;
-            int frameHeight = image.PixelHeight;
+            ScreenViewport.Source = latest;
+
+            int frameWidth = latest.PixelWidth;
+            int frameHeight = latest.PixelHeight;
             if (frameWidth > 0 && frameHeight > 0 &&
                 (frameWidth != _client.RemoteScreenWidth || frameHeight != _client.RemoteScreenHeight))
             {
@@ -121,14 +157,124 @@ public partial class SessionWindow : Window
         {
             if (_isUserClosing) return;
 
+            if (state == ControllerState.Connected)
+            {
+                if (_isReconnecting)
+                {
+                    _isReconnecting = false;
+                    _reconnectCts?.Cancel();
+                    _reconnectCts?.Dispose();
+                    _reconnectCts = null;
+                    ReconnectingOverlay.Visibility = Visibility.Collapsed;
+                    SessionStatusText.Text = "Reconnected • Low Latency Direct Socket Stream";
+                    ViewportContainer.Focus();
+                }
+                return;
+            }
+
             if (state == ControllerState.Disconnected || state == ControllerState.Error)
             {
+                // If already inside an active reconnect attempt, let the reconnect loop handle retries
+                if (_isReconnecting) return;
+
+                // Seamless auto-reconnect when we have credentials and the failure wasn't an auth rejection
+                // (e.g., Windows console session transition during OS sign-in/unlock or brief LAN drop).
+                if (!_client.LastAuthFailed && !string.IsNullOrEmpty(_client.LastPin) && !string.IsNullOrWhiteSpace(_client.LastHost))
+                {
+                    _ = StartAutoReconnectAsync(message);
+                    return;
+                }
+
                 _isUserClosing = true;
                 SessionStatusText.Text = $"Session ended: {message}";
                 MessageBox.Show($"Remote session disconnected: {message}", "RemoteLAN Session", MessageBoxButton.OK, MessageBoxImage.Information);
                 Close();
             }
         });
+    }
+
+    private async Task StartAutoReconnectAsync(string disconnectReason)
+    {
+        if (_isReconnecting || _isUserClosing) return;
+        _isReconnecting = true;
+        _hasAutoUnlocked = true; // Never re-enter OS password automatically on reconnect
+
+        _reconnectCts?.Cancel();
+        _reconnectCts?.Dispose();
+        _reconnectCts = new CancellationTokenSource();
+        var ct = _reconnectCts.Token;
+
+        ReconnectingTitleText.Text = $"Reconnecting to {_remoteDisplayName}...";
+        ReconnectingDetailText.Text = "Waiting for remote Windows session to resume...";
+        ReconnectingOverlay.Visibility = Visibility.Visible;
+        SessionStatusText.Text = "Connection interrupted — reconnecting automatically...";
+
+        const int maxDurationSeconds = 25;
+        var sw = Stopwatch.StartNew();
+        int attempt = 0;
+
+        try
+        {
+            // Small initial delay so the host's Session0Supervisor can spawn the new console agent
+            await Task.Delay(750, ct);
+
+            while (!ct.IsCancellationRequested && !_isUserClosing && sw.Elapsed.TotalSeconds < maxDurationSeconds)
+            {
+                attempt++;
+                ReconnectingDetailText.Text = $"Waiting for remote Windows session to resume... (Attempt {attempt})";
+
+                using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                attemptCts.CancelAfter(TimeSpan.FromSeconds(4));
+
+                await _client.ReconnectAsync(attemptCts.Token);
+
+                if (_client.State == ControllerState.Connected)
+                {
+                    _isReconnecting = false;
+                    ReconnectingOverlay.Visibility = Visibility.Collapsed;
+                    SessionStatusText.Text = "Reconnected • Low Latency Direct Socket Stream";
+                    ViewportContainer.Focus();
+                    return;
+                }
+
+                if (_client.LastAuthFailed)
+                {
+                    disconnectReason = "Authentication failed while reconnecting.";
+                    break;
+                }
+
+                await Task.Delay(1000, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            _isReconnecting = false;
+        }
+
+        if (!_isUserClosing)
+        {
+            ReconnectingOverlay.Visibility = Visibility.Collapsed;
+            _isUserClosing = true;
+            SessionStatusText.Text = $"Session ended: {disconnectReason}";
+            MessageBox.Show($"Remote session disconnected: {disconnectReason}", "RemoteLAN Session", MessageBoxButton.OK, MessageBoxImage.Information);
+            Close();
+        }
+    }
+
+    private void CancelReconnectBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isUserClosing = true;
+        _isReconnecting = false;
+        _reconnectCts?.Cancel();
+        _reconnectCts?.Dispose();
+        _reconnectCts = null;
+        _client.StateChanged -= Client_StateChanged;
+        _client.Disconnect();
+        Close();
     }
 
     private bool IsRemoteInputEnabled => MenuSendRemoteInputToggle?.IsChecked == true;
@@ -150,7 +296,7 @@ public partial class SessionWindow : Window
             TopToolbar.Visibility = Visibility.Visible;
         }
 
-        if (_mouseThrottleStopwatch.ElapsedMilliseconds < 16) return;
+        if (_mouseThrottleStopwatch.ElapsedMilliseconds < 8) return;
         if (pos == _lastSentMousePos) return;
 
         var (inBounds, normX, normY) = CoordinateTranslator.TranslateToNormalized(
@@ -648,6 +794,10 @@ public partial class SessionWindow : Window
     private async void DisconnectBtn_Click(object sender, RoutedEventArgs e)
     {
         _isUserClosing = true;
+        _isReconnecting = false;
+        _reconnectCts?.Cancel();
+        _reconnectCts?.Dispose();
+        _reconnectCts = null;
         _client.StateChanged -= Client_StateChanged;
         await ReleaseActiveInputsAsync();
         await HandleSessionEndLockAsync();
@@ -853,6 +1003,10 @@ public partial class SessionWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _isUserClosing = true;
+        _isReconnecting = false;
+        _reconnectCts?.Cancel();
+        _reconnectCts?.Dispose();
+        _reconnectCts = null;
         _typingHideTimer.Stop();
 
         // Unsubscribe chat events first to prevent any late-arriving messages

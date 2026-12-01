@@ -1,5 +1,99 @@
 # Social Media Announcements
 
+## [1.5.0] - 2026-12-01
+
+### LinkedIn
+
+RemoteLAN v1.5.0 is now live!
+
+RemoteLAN is our open-source, LAN-only peer-to-peer remote desktop tool for Windows built with C#, .NET 8, WPF, and DXGI — zero cloud relays, zero accounts, and instant local network speed.
+
+In v1.5.0, we focused on community feedback, high-framerate responsiveness, and rock-solid Windows sign-in security:
+
+1. Configurable and Uncapped Streaming FPS (Community Request #1)
+Previously capped at 15 FPS, desktop streaming now supports 15, 24, 30 (new default), 60 FPS, and Uncapped directly from Settings or settings.json — applying live to active sessions without reconnecting. We also optimized the full pipeline: 8 ms DXGI acquire timeouts, reusable JPEG encoding buffers, 512 KB TCP buffers, drift-compensated frame pacing, and latest-frame-wins WPF UI rendering to keep latency low.
+
+2. Seamless Post-Unlock Auto-Reconnect
+When unlocking a remote Windows PC from the sign-in screen, Windows often transitions console sessions (e.g., Session 1 to Session 2). Our Session 0 supervisor now recovers in under 500 ms while the viewer shows a clean reconnecting overlay and resumes automatically on the unlocked desktop — no more manual reconnects after sign-in.
+
+3. Lock-Screen Security Guard for OS Password Auto-Entry
+Connecting to an already-unlocked PC will never risk typing your OS password into an open app like Excel or Notepad. Both the protocol handshake and host desktop verifier now strictly enforce that keystrokes are only injected when the Windows lock desktop (Winlogon / Screen-saver) is active.
+
+4. Instant Active Session Focus
+Clicking a PC card that already has an active session immediately brings that session window to the foreground instead of prompting for credentials again.
+
+Backed by 135 automated tests and a standalone Windows installer (dist/RemoteLAN_Setup_v1.5.0.exe).
+
+Check out the release and source code on GitHub:
+https://github.com/salmanasmat/RemoteLAN
+
+#OpenSource #DotNet #CSharp #RemoteDesktop #WindowsDev #SysAdmin #SelfHosted #Networking #Update
+
+---
+
+### Reddit
+
+**Suggested Subreddits**:
+- r/csharp
+- r/dotnet
+- r/selfhosted
+- r/sysadmin
+- r/homelab
+- r/opensource
+- r/programming
+
+**Post Title**:
+RemoteLAN v1.5.0 — Configurable/Uncapped FPS (60+ FPS on LAN), Seamless Post-Unlock Auto-Reconnect & Lock-Screen Password Safety Guard (.NET 8 / DXGI)
+
+**Post Body**:
+Hey everyone!
+
+Just shipped **RemoteLAN v1.5.0** — our open-source, zero-cloud, peer-to-peer LAN remote desktop app for Windows built with C#, .NET 8, WPF, and DirectX 11 DXGI.
+
+This release directly addresses our first community feature request (`#1`) along with three real-world usability and security bugs we hit during daily office use:
+
+### What's New in v1.5.0
+
+1. **Configurable & Uncapped Streaming FPS (Issue `#1`)**
+   - Desktop streaming was previously hardcoded to `15 FPS`. You can now choose **15, 24, 30 (default), 60 FPS, or Uncapped** live in **Settings → General & System** (or via `StreamFps` in `settings.json`), and **WebBridge** browser streaming now goes up to **60 FPS**.
+   - To make higher FPS actually feel crisp instead of piling up input lag, we tuned the whole pipeline:
+     - Dropped `IDXGIOutputDuplication.AcquireNextFrame` timeout from `50 ms` → `8 ms`
+     - Reused an internal `MemoryStream` in `JpegFrameEncoder` to cut LOH GC churn
+     - Bumped TCP send/receive buffers to `512 KB` and added drift-compensated pacing
+     - Implemented **latest-frame-wins** UI coalescing (`Interlocked.Exchange`) in WPF so stale frames never queue up on the dispatcher thread
+
+2. **Seamless Post-Unlock Auto-Reconnect**
+   - Previously, after entering the Windows OS password at the sign-in screen, Windows transitioning console sessions (`Session 1 → Session 2`, terminating the logon session with `0x40010004`) would drop the TCP connection and close the viewer.
+   - Now `Session0Supervisor` uses `WaitForSingleObject(..., 500)` + clean stale-session cleanup to respawn in **< 500 ms**, while `SessionWindow` displays a non-blocking **Reconnecting** overlay and automatically resumes on the unlocked desktop without re-typing the OS password.
+
+3. **Defense-in-Depth Lock-Screen Guard (Security Fix)**
+   - Connecting to an already-unlocked PC with Auto-Enter OS Password enabled could previously type the saved OS password into whatever window had focus (Excel, Notepad, etc.).
+   - Fixed on **both** ends: `AuthResponse` now includes a backward-compatible `IsLockScreenActive` flag so the client skips auto-unlock when unlocked, **and** `DesktopManager.UnlockWithPassword` enforces pre-flight + post-wake checks that the active desktop is `Winlogon` or `Screen-saver` — injecting **zero keystrokes** otherwise.
+
+4. **Active Session Window Focus**
+   - Clicking a PC card (or Connect) for a machine you're already connected to now immediately restores and focuses its existing `SessionWindow` instead of prompting for the PIN again.
+
+All **135 xUnit tests** pass with zero warnings, and the self-contained Windows installer (`RemoteLAN_Setup_v1.5.0.exe`) is ready.
+
+GitHub repo: https://github.com/salmanasmat/RemoteLAN
+
+Feedback, issues, and PRs are always welcome!
+
+---
+
+### X (Twitter)
+
+RemoteLAN v1.5.0 is out! 🚀
+
+⚡ Configurable & Uncapped FPS (60+ FPS on LAN)
+🔄 Auto-reconnect after Windows sign-in
+🛡️ Lock-screen guard blocks password typing into open apps
+🪟 Click active PC card to focus session
+
+Check it out: https://github.com/salmanasmat/RemoteLAN
+
+---
+
 ## [1.1.5] - 2026-09-17
 
 ### LinkedIn

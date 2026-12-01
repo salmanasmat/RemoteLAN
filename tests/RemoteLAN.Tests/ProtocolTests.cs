@@ -40,7 +40,8 @@ public class ProtocolTests
             Success = true,
             Message = "Access Granted",
             ScreenWidth = 2560,
-            ScreenHeight = 1440
+            ScreenHeight = 1440,
+            IsLockScreenActive = true
         };
 
         byte[] bytes = original.Serialize();
@@ -50,6 +51,27 @@ public class ProtocolTests
         Assert.Equal(original.Message, deserialized.Message);
         Assert.Equal(original.ScreenWidth, deserialized.ScreenWidth);
         Assert.Equal(original.ScreenHeight, deserialized.ScreenHeight);
+        Assert.True(deserialized.IsLockScreenActive);
+    }
+
+    [Fact]
+    public void AuthResponse_BackwardCompatibility_WhenNoLockScreenFlag()
+    {
+        // Simulate older server sending only Success, Message, ScreenWidth, ScreenHeight
+        using var ms = new MemoryStream();
+        using var writer = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true);
+        writer.Write(true);
+        writer.Write("Authenticated");
+        writer.Write(1920);
+        writer.Write(1080);
+        writer.Flush();
+
+        var deserialized = AuthResponse.Deserialize(ms.ToArray());
+        Assert.True(deserialized.Success);
+        Assert.Equal("Authenticated", deserialized.Message);
+        Assert.Equal(1920, deserialized.ScreenWidth);
+        Assert.Equal(1080, deserialized.ScreenHeight);
+        Assert.False(deserialized.IsLockScreenActive);
     }
 
     [Fact]

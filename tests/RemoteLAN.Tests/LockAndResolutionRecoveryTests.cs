@@ -191,8 +191,10 @@ public class LockAndResolutionRecoveryTests
     {
         var recordedInputs = new List<NativeMethods.INPUT>();
         var originalOverride = Security.DesktopManager.SendInputOverride;
+        var originalMockLock = Security.DesktopManager.MockIsLockScreenActive;
         try
         {
+            Security.DesktopManager.MockIsLockScreenActive = true;
             Security.DesktopManager.SendInputOverride = inputs =>
             {
                 recordedInputs.AddRange(inputs);
@@ -226,7 +228,70 @@ public class LockAndResolutionRecoveryTests
         finally
         {
             Security.DesktopManager.SendInputOverride = originalOverride;
+            Security.DesktopManager.MockIsLockScreenActive = originalMockLock;
         }
+    }
+
+    [Fact]
+    public void DesktopManager_UnlockWithPassword_AbortsWhenUnlocked_SendsZeroKeystrokes()
+    {
+        var recordedInputs = new List<NativeMethods.INPUT>();
+        var originalOverride = Security.DesktopManager.SendInputOverride;
+        var originalMockLock = Security.DesktopManager.MockIsLockScreenActive;
+        try
+        {
+            Security.DesktopManager.MockIsLockScreenActive = false;
+            Security.DesktopManager.SendInputOverride = inputs =>
+            {
+                recordedInputs.AddRange(inputs);
+                return (uint)inputs.Length;
+            };
+
+            bool result = Security.DesktopManager.UnlockWithPassword("TopSecretPassword!");
+            Assert.False(result);
+            Assert.Empty(recordedInputs);
+        }
+        finally
+        {
+            Security.DesktopManager.SendInputOverride = originalOverride;
+            Security.DesktopManager.MockIsLockScreenActive = originalMockLock;
+        }
+    }
+
+    [Theory]
+    [InlineData("Winlogon", true)]
+    [InlineData("winlogon", true)]
+    [InlineData("Screen-saver", true)]
+    [InlineData("Default", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void DesktopManager_IsLockScreenDesktopName_ValidatesDesktops(string? desktopName, bool expected)
+    {
+        Assert.Equal(expected, Security.DesktopManager.IsLockScreenDesktopName(desktopName));
+    }
+
+    [Fact]
+    public void MainWindow_IsSameSessionTarget_MatchesByMachineIdIpOrName()
+    {
+        // Match by MachineId even if IP changed (e.g., Wi-Fi vs Ethernet)
+        Assert.True(MainWindow.IsSameSessionTarget(
+            "MACHINE-GUID-1", "192.168.1.10", 9191, "OFFICE-PC",
+            "MACHINE-GUID-1", new[] { "192.168.1.25" }, 9191, "OFFICE-PC"));
+
+        // Match by IP + Port across multiple candidate endpoints
+        Assert.True(MainWindow.IsSameSessionTarget(
+            null, "192.168.1.10", 9191, "192.168.1.10",
+            null, new[] { "10.0.0.5", "192.168.1.10" }, 9191, "OFFICE-PC"));
+
+        // Different port should not match by IP alone
+        Assert.False(MainWindow.IsSameSessionTarget(
+            null, "192.168.1.10", 9191, "OFFICE-PC",
+            null, new[] { "192.168.1.10" }, 9199, "OTHER-PC"));
+
+        // Different host should not match
+        Assert.False(MainWindow.IsSameSessionTarget(
+            "MACHINE-GUID-1", "192.168.1.10", 9191, "OFFICE-PC",
+            "MACHINE-GUID-2", new[] { "192.168.1.99" }, 9191, "LAPTOP-PC"));
     }
 
     [Fact]

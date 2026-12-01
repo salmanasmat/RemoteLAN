@@ -27,12 +27,12 @@ public sealed class WebBridgeStreamer
     {
         _capturer = capturer ?? throw new ArgumentNullException(nameof(capturer));
         _encoder = new JpegFrameEncoder(jpegQuality);
-        _targetFps = Math.Clamp(targetFps, 1, 60);
+        _targetFps = targetFps <= 0 ? 0 : Math.Clamp(targetFps, 1, 60);
     }
 
     public async Task StreamLoopAsync(WebSocket webSocket, CancellationToken cancellationToken)
     {
-        int frameDelayMs = 1000 / _targetFps;
+        int frameDelayMs = _targetFps > 0 ? 1000 / _targetFps : 0;
         var stopwatch = new Stopwatch();
         double lastSentX = -1;
         double lastSentY = -1;

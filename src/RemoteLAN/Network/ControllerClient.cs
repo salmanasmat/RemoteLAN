@@ -24,6 +24,11 @@ public sealed class ControllerClient : IDisposable
     public ControllerState State { get; private set; } = ControllerState.Disconnected;
     public int RemoteScreenWidth { get; private set; }
     public int RemoteScreenHeight { get; private set; }
+    public bool IsRemoteLockScreenActive { get; private set; }
+    public string? LastHost { get; private set; }
+    public int LastPort { get; private set; }
+    public string? LastPin { get; private set; }
+    public bool LastAuthFailed { get; private set; }
 
     public event Action<ControllerState, string>? StateChanged;
     public event Action<byte[]>? FrameReceived;
@@ -57,6 +62,11 @@ public sealed class ControllerClient : IDisposable
 
     public async Task ConnectAsync(string host, int port, string pin, CancellationToken externalCt = default)
     {
+        LastHost = host;
+        LastPort = port;
+        LastPin = pin;
+        LastAuthFailed = false;
+
         Disconnect();
 
         SetState(ControllerState.Connecting, $"Connecting to {host}:{port}...");
@@ -68,7 +78,7 @@ public sealed class ControllerClient : IDisposable
         {
             var client = new TcpClient();
             client.NoDelay = true;
-            client.ReceiveBufferSize = 131072;
+            client.ReceiveBufferSize = 524288;
             client.SendBufferSize = 65536;
 
             await client.ConnectAsync(host, port, ct).ConfigureAwait(false);
@@ -95,6 +105,7 @@ public sealed class ControllerClient : IDisposable
 
             if (!authResp.Success)
             {
+                LastAuthFailed = true;
                 Disconnect();
                 SetState(ControllerState.Error, $"Authentication failed: {authResp.Message}");
                 return;
@@ -102,6 +113,7 @@ public sealed class ControllerClient : IDisposable
 
             RemoteScreenWidth = authResp.ScreenWidth;
             RemoteScreenHeight = authResp.ScreenHeight;
+            IsRemoteLockScreenActive = authResp.IsLockScreenActive;
             ScreenResolutionReceived?.Invoke(RemoteScreenWidth, RemoteScreenHeight);
 
             SetState(ControllerState.Connected, "Connected");
@@ -119,6 +131,15 @@ public sealed class ControllerClient : IDisposable
             Disconnect();
             SetState(ControllerState.Error, $"Connection error: {ex.Message}");
         }
+    }
+
+    public Task ReconnectAsync(CancellationToken externalCt = default)
+    {
+        if (string.IsNullOrWhiteSpace(LastHost) || LastPort <= 0)
+        {
+            return Task.CompletedTask;
+        }
+        return ConnectAsync(LastHost, LastPort, LastPin ?? string.Empty, externalCt);
     }
 
     private async Task ReceiveLoopAsync(NetworkStream stream, CancellationTokenSource sessionCts)

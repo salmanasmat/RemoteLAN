@@ -195,8 +195,8 @@ public sealed class AgentServer : IDisposable
             {
                 TcpClient client = await _listener!.AcceptTcpClientAsync(ct).ConfigureAwait(false);
                 client.NoDelay = true;
-                client.ReceiveBufferSize = 65536;
-                client.SendBufferSize = 131072;
+                client.ReceiveBufferSize = 524288;
+                client.SendBufferSize = 524288;
 
                 string clientEndpoint = client.Client.RemoteEndPoint?.ToString() ?? "Unknown";
 
@@ -395,13 +395,14 @@ public sealed class AgentServer : IDisposable
             // PIN or Approval Verified! Reset any failed attempts
             _settingsManager?.ResetFailedAttempts(clientIp);
 
-            // Send success response with screen geometry
+            // Send success response with screen geometry and lock-screen state
             var successResp = new AuthResponse
             {
                 Success = true,
                 Message = "Authenticated successfully.",
                 ScreenWidth = _capturer.Width,
-                ScreenHeight = _capturer.Height
+                ScreenHeight = _capturer.Height,
+                IsLockScreenActive = DesktopManager.IsLockScreenActive()
             };
             await _writer.WriteFrameAsync(networkStream, MessageType.AuthResponse, successResp.Serialize(), ct).ConfigureAwait(false);
 
@@ -476,16 +477,22 @@ public sealed class AgentServer : IDisposable
     private async Task StreamScreenLoopAsync(NetworkStream stream, CancellationTokenSource sessionCts)
     {
         var ct = sessionCts.Token;
-        const int targetFps = 15;
-        TimeSpan targetFrameInterval = TimeSpan.FromMilliseconds(1000.0 / targetFps);
 
         int frameCount = 0;
         var fpsTimer = Stopwatch.StartNew();
         var frameIntervalTimer = new Stopwatch();
+        double nextFrameDeadlineMs = 0;
 
         while (!ct.IsCancellationRequested)
         {
-            frameIntervalTimer.Restart();
+            int targetFps = _settingsManager?.StreamFps ?? 30;
+            bool isUncapped = targetFps <= 0;
+
+            if (!frameIntervalTimer.IsRunning)
+            {
+                frameIntervalTimer.Start();
+                nextFrameDeadlineMs = frameIntervalTimer.Elapsed.TotalMilliseconds;
+            }
 
             try
             {
@@ -505,10 +512,30 @@ public sealed class AgentServer : IDisposable
                     fpsTimer.Restart();
                 }
 
-                TimeSpan elapsed = frameIntervalTimer.Elapsed;
-                if (elapsed < targetFrameInterval)
+                if (!isUncapped)
                 {
-                    await Task.Delay(targetFrameInterval - elapsed, ct).ConfigureAwait(false);
+                    double targetIntervalMs = 1000.0 / targetFps;
+                    nextFrameDeadlineMs += targetIntervalMs;
+                    double nowMs = frameIntervalTimer.Elapsed.TotalMilliseconds;
+                    double remainingMs = nextFrameDeadlineMs - nowMs;
+
+                    if (remainingMs >= 2.0)
+                    {
+                        // Subtract half a tick when high-FPS to avoid Windows 15.6ms timer overshooting 60 FPS
+                        int delayMs = targetFps >= 45
+                            ? Math.Max(1, (int)Math.Floor(remainingMs) - 1)
+                            : (int)Math.Round(remainingMs);
+                        await Task.Delay(delayMs, ct).ConfigureAwait(false);
+                    }
+                    else if (remainingMs < -targetIntervalMs * 2)
+                    {
+                        // Fell behind (e.g., slow encode or transient pause) — resync deadline
+                        nextFrameDeadlineMs = nowMs;
+                    }
+                }
+                else
+                {
+                    nextFrameDeadlineMs = frameIntervalTimer.Elapsed.TotalMilliseconds;
                 }
             }
             catch (OperationCanceledException)
@@ -574,7 +601,22 @@ public sealed class AgentServer : IDisposable
 
                     case MessageType.UnlockWithOsPassword:
                         var unlockMsg = UnlockWithOsPasswordMessage.Deserialize(payload);
-                        _ = Task.Run(() => DesktopManager.UnlockWithPassword(unlockMsg.Password));
+                        var unlockThread = new Thread(() =>
+                        {
+                            try
+                            {
+                                DesktopManager.UnlockWithPassword(unlockMsg.Password);
+                            }
+                            catch (Exception ex)
+                            {
+                                DiagnosticLogger.LogException("UnlockWithPassword", ex);
+                            }
+                        })
+                        {
+                            IsBackground = true,
+                            Name = "RemoteLAN-OsUnlock"
+                        };
+                        unlockThread.Start();
                         break;
 
                     case MessageType.ChatMessage:

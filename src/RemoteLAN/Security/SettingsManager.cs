@@ -29,6 +29,9 @@ public sealed class SettingsManager
         public bool StartMinimizedToTray { get; set; } = false;
         public bool MinimizeToTrayOnClose { get; set; } = true;
 
+        // Desktop streaming performance (0 = Uncapped, 1..240 = target FPS cap)
+        public int StreamFps { get; set; } = 30;
+
         // WebBridge (Browser-based remote access)
         public bool WebBridgeEnabled { get; set; } = false;
         public int WebBridgePort { get; set; } = 8443;
@@ -188,10 +191,30 @@ public sealed class SettingsManager
         set { lock (_lock) { _data.WebBridgePort = Math.Clamp(value, 1024, 65535); SaveLocked(); } }
     }
 
+    public int StreamFps
+    {
+        get { lock (_lock) return _data.StreamFps; }
+        set
+        {
+            lock (_lock)
+            {
+                _data.StreamFps = value <= 0 ? 0 : Math.Clamp(value, 1, 240);
+                SaveLocked();
+            }
+        }
+    }
+
     public int WebBridgeFps
     {
         get { lock (_lock) return _data.WebBridgeFps; }
-        set { lock (_lock) { _data.WebBridgeFps = Math.Clamp(value, 1, 60); SaveLocked(); } }
+        set
+        {
+            lock (_lock)
+            {
+                _data.WebBridgeFps = value <= 0 ? 0 : Math.Clamp(value, 1, 60);
+                SaveLocked();
+            }
+        }
     }
 
     public bool IsIpLockedOut(string ip, out TimeSpan remaining)

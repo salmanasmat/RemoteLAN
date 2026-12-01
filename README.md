@@ -1,6 +1,6 @@
 # RemoteLAN
 
-[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](https://semver.org)
+[![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](https://semver.org)
 [![Downloads](https://img.shields.io/github/downloads/salmanasmat/RemoteLAN/total.svg)](https://github.com/salmanasmat/RemoteLAN/releases)
 [![Target](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/download/dotnet/8.0)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078d4.svg)](https://www.microsoft.com/windows)
@@ -31,8 +31,9 @@ A high-performance, custom, LAN-only remote desktop tool for internal office use
 - **Pre-Logon & Headless Remote Connection After Restart**: Seamless remote access to headless and locked machines immediately after reboot without requiring prior local Windows logon. Registers an elevated system startup task (`RemoteLAN_Autostart`) triggering at boot (`/SC ONSTART`) under `NT AUTHORITY\SYSTEM` with dual boot and logon triggers. A lightweight Session 0 supervisor detects active interactive sessions even on headless PCs without display monitors, elevates privileges (`SeAssignPrimaryTokenPrivilege`, `SeIncreaseQuotaPrivilege`, `SeTcbPrivilege`), spawns into the console session via native `CreateProcessAsUserW` with environment block creation, binds discovery and socket listeners, captures the sign-in screen, and accepts unattended connections.
 - **Centralized Machine-Wide Configuration Storage**: Settings (`settings.json`) and Machine ID (`agent.id`) persist centrally in `C:\ProgramData\RemoteLAN` with automatic migration from user AppData, ensuring identical host credentials and unattended passwords before and after user logon.
 - **Diagnostic File Logging**: Thread-safe persistent file logger in `C:\ProgramData\RemoteLAN\service.log` tracking boot events, supervisor transitions, child process spawning, and server lifecycle across system restarts.
-- **Fast Screen Streaming & Real-Time Lock Screen Control**: High-performance DXGI Desktop Duplication engine with automatic GDI fallback and dynamic desktop switching (`DesktopManager`). Gracefully handles session locks, UAC prompts, and lock screens across session boundaries.
-- **Windows OS Password Save & Automated Sign-In Screen Unlock**: Save remote Windows user passwords per computer. Credentials resolve across stable Machine GUIDs, hostnames, and IP addresses, surviving DHCP changes and multi-NIC adapter transitions. Lock screen unlock employs native Secure Attention Sequence (`SendSAS`), CapsLock normalization, and hardware scan code synthesis to reliably wake and unlock the Windows logon screen without keystroke drops.
+- **Fast Screen Streaming & Configurable / Uncapped FPS**: High-performance DXGI Desktop Duplication engine with automatic GDI fallback, reusable JPEG encoding buffers, latest-frame-wins WPF rendering, and dynamic desktop switching (`DesktopManager`). Configure target desktop framerate live in **Settings → General & System** (`15`, `24`, `30` default, `60 FPS`, or `Uncapped`) or via `StreamFps` in `settings.json`, plus up to `60 FPS` in WebBridge.
+- **Windows OS Password Save, Lock-Screen Safety Guard & Seamless Post-Unlock Reconnect**: Save remote Windows user passwords per computer across stable Machine GUIDs, hostnames, and IP addresses. Both client (`AuthResponse.IsLockScreenActive`) and host (`DesktopManager.UnlockWithPassword` pre-flight and post-wake `Winlogon`/`Screen-saver` desktop verification) strictly refuse to inject keystrokes when the remote PC is already unlocked, preventing passwords from ever being typed into open apps. When Windows transitions console sessions during sign-in, fast `< 500 ms` Session 0 supervisor recovery and automatic non-blocking client reconnect seamlessly resume the viewer without closing the session.
+- **Active Session Window Focus**: Clicking a discovered PC card or pressing Connect for a host that already has an active session immediately restores and focuses the existing session window instead of prompting for credentials again.
 - **Persistent Device History & Live Status Indicators**: Discovered LAN machines remain saved in device history even when powered down or disconnected. Cards feature real-time status indicators (vibrant green `#22C55E` when online, slate gray `#94A3B8` with card dimming and last-seen timestamp when offline). A 3-dots kebab menu allows configuring OS passwords, forgetting saved credentials, and removing entries from history.
 - **Automatic Administrator Elevation & Secure Desktop Control**: Built-in application manifest and startup elevation routines automatically launch RemoteLAN with Administrator privileges (and seamless transition to `SYSTEM` token via Winlogon duplication) without requiring manual in-app restart clicks, ensuring full access to the Windows Secure Desktop and sign-in screen.
 - **Unified Actions Control Center**: Consolidated `⚡ Actions ▾` menu in the remote viewer toolbar containing **Send Ctrl+Alt+Del**, **🔑 OS Login**, **Send remote input toggle**, **Lock Remote PC on Session End** (off by default), and remote power management (**Lock Workstation**, **Sleep / Suspend**, **Restart PC...**, and **Shut Down PC...**).
@@ -62,8 +63,8 @@ A high-performance, custom, LAN-only remote desktop tool for internal office use
   - **Apple Safari TLS & SAN Compliance**: Automatically generates and manages self-signed X.509 certificates with Subject Alternative Names (SAN) for all local IPv4 addresses and 365-day validity limits (complying strictly with Apple iOS 13+ / macOS 10.15+ TLS rules), plus one-tap `/cert` profile download.
   - **Windows Firewall Integration**: Automatically checks and configures inbound TCP firewall rules for port 8443 across all network profiles (including Public Wi-Fi) with one-click in-app elevation.
   - **Unified Security & Lockout**: Directly shares RemoteLAN's `PinManager` (PIN rotation & permanent unattended password) and `SettingsManager` brute-force lockout rules.
-- **About Section & Developer Credentials**: Built-in About view providing project details (v1.4.0, GPL-3.0 open source license, technical architecture) and developer credentials (**Salman Asmat**).
-- **Semantic Versioning**: Adheres strictly to [SemVer 2.0.0](https://semver.org) (Current version: `1.4.0`).
+- **About Section & Developer Credentials**: Built-in About view providing project details (v1.5.0, GPL-3.0 open source license, technical architecture) and developer credentials (**Salman Asmat**).
+- **Semantic Versioning**: Adheres strictly to [SemVer 2.0.0](https://semver.org) (Current version: `1.5.0`).
 
 ---
 
@@ -76,7 +77,7 @@ RemoteLAN/
 │   ├── RemoteLAN/                    # Primary Unified AnyDesk-style Application (Host + Client Viewport + WebBridge)
 │   └── RemoteLAN.Protocol/           # Shared wire protocol, framing, messages, discovery models
 └── tests/
-    └── RemoteLAN.Tests/              # Automated unit, discovery, security, power, input pipeline, and WebBridge test suite (125 tests)
+    └── RemoteLAN.Tests/              # Automated unit, discovery, security, power, input pipeline, and WebBridge test suite (135 tests)
 ```
 
 ### Network Protocols
@@ -96,7 +97,7 @@ All authentication, desktop video frames, and remote mouse/keyboard inputs multi
 
 ##### Message Types
 - `0x01` — `AuthRequest` (PIN verification)
-- `0x02` — `AuthResponse` (Handshake result & remote screen resolution)
+- `0x02` — `AuthResponse` (Handshake result, remote screen resolution, and lock-screen active flag)
 - `0x10` — `ScreenFrame` (JPEG-compressed desktop frame)
 - `0x20` — `MouseMove` (Normalized coordinates `0.0–1.0`)
 - `0x21` — `MouseButton` (Left, Right, Middle / Down, Up)
@@ -142,7 +143,7 @@ To compile and package the standalone Windows installer:
 ```
 
 The compiled installer is output to:
-`dist/RemoteLAN_Setup_v1.4.0.exe`
+`dist/RemoteLAN_Setup_v1.5.0.exe`
 
 - **Fully Self-Contained (.NET 8 Runtime Included)**: Bundles the complete .NET 8 desktop runtime and CoreCLR libraries directly inside the installer — no separate .NET installation or download required.
 - **Clean Upgrades**: Automatically terminates running processes, cleans old version binaries, and preserves user credentials in `%ProgramData%\RemoteLAN`.

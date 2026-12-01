@@ -112,7 +112,8 @@ public partial class SettingsWindow : Window
             <= 10 => 0,
             <= 15 => 1,
             <= 24 => 2,
-            _ => 3
+            <= 30 => 3,
+            _ => 4
         };
         PopulateWebBridgeAdapters();
 
@@ -120,6 +121,14 @@ public partial class SettingsWindow : Window
         StartWithWindowsCheckBox.IsChecked = StartupHelper.IsRunAtStartupEnabled();
         MinimizeOnCloseCheckBox.IsChecked = _settingsManager.MinimizeToTrayOnClose;
         StartMinimizedCheckBox.IsChecked = _settingsManager.StartMinimizedToTray;
+        StreamFpsComboBox.SelectedIndex = _settingsManager.StreamFps switch
+        {
+            0 => 4,       // Uncapped
+            <= 15 => 0,
+            <= 24 => 1,
+            <= 30 => 2,
+            _ => 3        // 60 FPS
+        };
     }
 
     private void UpdateLockoutCount()
@@ -340,9 +349,25 @@ public partial class SettingsWindow : Window
             1 => 15,
             2 => 24,
             3 => 30,
+            4 => 60,
             _ => 15
         };
         _settingsManager.WebBridgeFps = fps;
+    }
+
+    private void StreamFpsComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        int fps = StreamFpsComboBox.SelectedIndex switch
+        {
+            0 => 15,
+            1 => 24,
+            2 => 30,
+            3 => 60,
+            4 => 0, // Uncapped
+            _ => 30
+        };
+        _settingsManager.StreamFps = fps;
     }
 
     private void CopyWebBridgeUrlBtn_Click(object sender, RoutedEventArgs e)

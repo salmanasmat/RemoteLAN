@@ -148,7 +148,7 @@
                 </StackPanel>
 
                 <!-- Sidebar Footer Note -->
-                <TextBlock Grid.Row="2" Text="RemoteLAN v1.4.0" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+                <TextBlock Grid.Row="2" Text="RemoteLAN v1.5.0" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
             </Grid>
         </Border>
 
@@ -351,6 +351,31 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Streaming Performance Card -->
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="260"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Streaming Frame Rate (FPS)" FontSize="14" FontWeight="Bold" Foreground="#1E293B"/>
+                                    <TextBlock Text="Target framerate cap for desktop remote streaming. Applies immediately to active sessions." FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" x:Name="StreamFpsComboBox" Height="34" VerticalContentAlignment="Center" SelectionChanged="StreamFpsComboBox_SelectionChanged">
+                                    <ComboBoxItem Content="15 FPS (Low Bandwidth)"/>
+                                    <ComboBoxItem Content="24 FPS (Balanced)"/>
+                                    <ComboBoxItem Content="30 FPS (Smooth — Default)"/>
+                                    <ComboBoxItem Content="60 FPS (High Performance)"/>
+                                    <ComboBoxItem Content="Uncapped (Maximum)"/>
+                                </ComboBox>
+                            </Grid>
+                            <TextBlock Text="Higher FPS provides smoother motion and lower input latency on fast local networks, using more CPU and LAN bandwidth. Can also be customized via StreamFps in settings.json."
+                                       FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Network Ports Card -->
                     <Border Style="{StaticResource CardBorderStyle}">
                         <StackPanel>
@@ -427,13 +452,14 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                         <TextBlock Text="Streaming Frame Rate" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
-                                        <TextBlock Text="Target FPS for browser mirror (10-30 FPS)." FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBlock Text="Target FPS for browser mirror (10-60 FPS)." FontSize="11" Foreground="#94A3B8"/>
                                     </StackPanel>
                                     <ComboBox Grid.Column="1" x:Name="WebBridgeFpsComboBox" Height="34" VerticalContentAlignment="Center" SelectionChanged="WebBridgeFpsComboBox_SelectionChanged">
                                         <ComboBoxItem Content="10 FPS (Low Bandwidth)"/>
                                         <ComboBoxItem Content="15 FPS (Default)"/>
                                         <ComboBoxItem Content="24 FPS (Smooth)"/>
                                         <ComboBoxItem Content="30 FPS (High Performance)"/>
+                                        <ComboBoxItem Content="60 FPS (Ultra Smooth)"/>
                                     </ComboBox>
                                 </Grid>
 
@@ -528,7 +554,7 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="RemoteLAN" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                                      <Border Background="#E0F2FE" CornerRadius="4" Padding="8,2" Margin="12,0,0,0" VerticalAlignment="Center">
-                                          <TextBlock Text="v1.4.0" FontSize="11" FontWeight="Bold" Foreground="#0284C7"/>
+                                          <TextBlock Text="v1.5.0" FontSize="11" FontWeight="Bold" Foreground="#0284C7"/>
                                      </Border>
                                 </StackPanel>
                                 <TextBlock Text="High-Performance Peer-to-Peer Remote Desktop for Windows" FontSize="12" FontWeight="SemiBold" Foreground="#2563EB" Margin="0,2,0,4"/>

@@ -155,7 +155,7 @@ public sealed class DxgiScreenCapturer : IScreenCapturer
             try
             {
                 var acquireResult = _duplication!.AcquireNextFrame(
-                    50,
+                    8,
                     out _,
                     out IDXGIResource? desktopResource);
 

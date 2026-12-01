@@ -297,4 +297,27 @@ public class SettingsManagerTests : IDisposable
         DateTime structuralWriteTime = File.GetLastWriteTimeUtc(_tempSettingsPath);
         Assert.True(structuralWriteTime > initialWriteTime);
     }
+
+    [Fact]
+    public void SettingsManager_StreamFps_DefaultsClampsAndPersists()
+    {
+        var manager1 = new SettingsManager(_tempSettingsPath);
+        Assert.Equal(30, manager1.StreamFps);
+
+        manager1.StreamFps = 60;
+        Assert.Equal(60, manager1.StreamFps);
+
+        var manager2 = new SettingsManager(_tempSettingsPath);
+        Assert.Equal(60, manager2.StreamFps);
+
+        // 0 or negative means Uncapped (0)
+        manager2.StreamFps = 0;
+        Assert.Equal(0, manager2.StreamFps);
+        manager2.StreamFps = -5;
+        Assert.Equal(0, manager2.StreamFps);
+
+        // Upper bound clamped to 240
+        manager2.StreamFps = 999;
+        Assert.Equal(240, manager2.StreamFps);
+    }
 }
