@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RemoteLAN.Chat;
+using RemoteLAN.Clipboard;
 using RemoteLAN.Input;
 using RemoteLAN.Network;
 using RemoteLAN.Rendering;
@@ -35,6 +36,8 @@ public partial class SessionWindow : Window
     private int _renderPending;
     private readonly ChatViewModel _chatViewModel = new();
     private readonly DispatcherTimer _typingHideTimer;
+    private readonly ClipboardSyncManager _clipboardSync;
+    private volatile bool _isClipboardSyncEnabled = true;
 
     public string? TargetIp => _targetIp;
     public int TargetPort => _targetPort;
@@ -58,7 +61,26 @@ public partial class SessionWindow : Window
         if (_settingsManager != null)
         {
             MenuAutoUnlockToggle.IsChecked = _settingsManager.AutoEnterOsPasswordOnConnect;
+            _isClipboardSyncEnabled = _settingsManager.ClipboardSyncEnabled;
+            MenuClipboardSyncToggle.IsChecked = _isClipboardSyncEnabled;
         }
+
+        _clipboardSync = new ClipboardSyncManager(
+            new WindowsClipboardService(),
+            new ClipboardSyncCallbacks
+            {
+                SendTextAsync = p => _client.SendClipboardTextAsync(p),
+                SendImageAsync = p => _client.SendClipboardImageAsync(p),
+                SendFileOfferAsync = p => _client.SendClipboardFileOfferAsync(p),
+                SendFileChunkAsync = p => _client.SendClipboardFileChunkAsync(p),
+                SendFileCompleteAsync = p => _client.SendClipboardFileCompleteAsync(p),
+                SendFileCancelAsync = p => _client.SendClipboardFileCancelAsync(p),
+                IsSyncEnabled = () => _isClipboardSyncEnabled && _client.State == ControllerState.Connected,
+                IsFileSyncEnabled = () => _settingsManager?.ClipboardFileSyncEnabled ?? true,
+                MaxFileTransferBytes = () => (long)(_settingsManager?.ClipboardMaxFileTransferMb ?? 256) * 1024L * 1024L
+            },
+            ownsProvider: true);
+        _clipboardSync.ProgressChanged += OnClipboardProgressChanged;
 
         _renderer = new FrameRenderer();
         _renderer.FrameReady += Renderer_FrameReady;
@@ -68,6 +90,17 @@ public partial class SessionWindow : Window
         _client.StateChanged += Client_StateChanged;
         _client.ChatMessageReceived += OnRemoteChatMessage;
         _client.RemoteTypingStarted += OnRemoteTyping;
+        _client.ClipboardTextReceived += OnRemoteClipboardText;
+        _client.ClipboardImageReceived += OnRemoteClipboardImage;
+        _client.ClipboardFileOfferReceived += OnRemoteClipboardFileOffer;
+        _client.ClipboardFileChunkReceived += OnRemoteClipboardFileChunk;
+        _client.ClipboardFileCompleteReceived += OnRemoteClipboardFileComplete;
+        _client.ClipboardFileCancelReceived += OnRemoteClipboardFileCancel;
+
+        if (_client.State == ControllerState.Connected)
+        {
+            _clipboardSync.StartSession();
+        }
 
         // Typing indicator auto-hide
         _typingHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -83,6 +116,13 @@ public partial class SessionWindow : Window
         ViewportContainer.Focus();
 
         Deactivated += async (s, e) => await ReleaseActiveInputsAsync();
+        Activated += (s, e) =>
+        {
+            if (_isClipboardSyncEnabled && _client.State == ControllerState.Connected)
+            {
+                _ = _clipboardSync.PushLocalClipboardAsync();
+            }
+        };
         ViewportContainer.LostFocus += async (s, e) => await ReleaseActiveInputsAsync();
 
         if (_settingsManager != null && _settingsManager.AutoEnterOsPasswordOnConnect && _client.IsRemoteLockScreenActive)
@@ -167,6 +207,7 @@ public partial class SessionWindow : Window
                     _reconnectCts = null;
                     ReconnectingOverlay.Visibility = Visibility.Collapsed;
                     SessionStatusText.Text = "Reconnected • Low Latency Direct Socket Stream";
+                    _clipboardSync.StartSession();
                     ViewportContainer.Focus();
                 }
                 return;
@@ -233,6 +274,7 @@ public partial class SessionWindow : Window
                     _isReconnecting = false;
                     ReconnectingOverlay.Visibility = Visibility.Collapsed;
                     SessionStatusText.Text = "Reconnected • Low Latency Direct Socket Stream";
+                    _clipboardSync.StartSession();
                     ViewportContainer.Focus();
                     return;
                 }
@@ -984,6 +1026,75 @@ public partial class SessionWindow : Window
         ChatMessageListPanel.Children.Add(bubble);
     }
 
+    // ─── Clipboard Sync Handlers ─────────────────────────────────────────────
+
+    private void MenuClipboardSyncToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _isClipboardSyncEnabled = MenuClipboardSyncToggle.IsChecked;
+        SessionStatusText.Text = _isClipboardSyncEnabled
+            ? "Clipboard sync enabled (Text, Images & Files)"
+            : "Clipboard sync paused for this session";
+
+        if (_isClipboardSyncEnabled && _client.State == ControllerState.Connected)
+        {
+            _ = _clipboardSync.PushLocalClipboardAsync();
+        }
+    }
+
+    private async void ClipboardCancelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        await _clipboardSync.CancelActiveTransferAsync("Cancelled by user");
+    }
+
+    private void OnRemoteClipboardText(ClipboardTextPayload payload) =>
+        _clipboardSync.HandleIncomingText(payload);
+
+    private void OnRemoteClipboardImage(ClipboardImagePayload payload) =>
+        _clipboardSync.HandleIncomingImage(payload);
+
+    private void OnRemoteClipboardFileOffer(ClipboardFileOfferPayload payload) =>
+        _ = _clipboardSync.HandleIncomingFileOfferAsync(payload);
+
+    private void OnRemoteClipboardFileChunk(ClipboardFileChunkPayload payload) =>
+        _clipboardSync.HandleIncomingFileChunk(payload);
+
+    private void OnRemoteClipboardFileComplete(ClipboardFileCompletePayload payload) =>
+        _clipboardSync.HandleIncomingFileComplete(payload);
+
+    private void OnRemoteClipboardFileCancel(ClipboardFileCancelPayload payload) =>
+        _clipboardSync.HandleIncomingFileCancel(payload);
+
+    private void OnClipboardProgressChanged(ClipboardTransferProgressEventArgs args)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_isUserClosing) return;
+
+            if (args.IsActive)
+            {
+                ClipboardTransferPanel.Visibility = Visibility.Visible;
+                ClipboardTransferText.Text = args.StatusMessage;
+                if (args.TotalBytes > 0)
+                {
+                    ClipboardTransferProgressBar.IsIndeterminate = false;
+                    ClipboardTransferProgressBar.Value = Math.Clamp(args.BytesTransferred * 100.0 / args.TotalBytes, 0, 100);
+                }
+                else
+                {
+                    ClipboardTransferProgressBar.IsIndeterminate = true;
+                }
+            }
+            else
+            {
+                ClipboardTransferPanel.Visibility = Visibility.Collapsed;
+                if (!string.IsNullOrWhiteSpace(args.StatusMessage))
+                {
+                    SessionStatusText.Text = args.StatusMessage;
+                }
+            }
+        });
+    }
+
     // ─── Lifecycle ───────────────────────────────────────────────────────────
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -1009,8 +1120,17 @@ public partial class SessionWindow : Window
         _reconnectCts = null;
         _typingHideTimer.Stop();
 
-        // Unsubscribe chat events first to prevent any late-arriving messages
+        // Unsubscribe clipboard & chat events first to prevent any late-arriving messages
         // from re-entering Dispatcher after the window is closed.
+        _client.ClipboardTextReceived -= OnRemoteClipboardText;
+        _client.ClipboardImageReceived -= OnRemoteClipboardImage;
+        _client.ClipboardFileOfferReceived -= OnRemoteClipboardFileOffer;
+        _client.ClipboardFileChunkReceived -= OnRemoteClipboardFileChunk;
+        _client.ClipboardFileCompleteReceived -= OnRemoteClipboardFileComplete;
+        _client.ClipboardFileCancelReceived -= OnRemoteClipboardFileCancel;
+        _clipboardSync.ProgressChanged -= OnClipboardProgressChanged;
+        _clipboardSync.Dispose();
+
         _client.ChatMessageReceived -= OnRemoteChatMessage;
         _client.RemoteTypingStarted -= OnRemoteTyping;
         _chatViewModel.Clear();

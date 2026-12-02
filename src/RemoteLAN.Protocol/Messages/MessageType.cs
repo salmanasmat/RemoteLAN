@@ -24,5 +24,13 @@ public enum MessageType : byte
 
     // Phase 4 — In-Session Ephemeral Chat
     ChatMessage = 0x40,
-    ChatTypingIndicator = 0x41
+    ChatTypingIndicator = 0x41,
+
+    // Phase 5 — Bidirectional Clipboard Synchronization
+    ClipboardText = 0x50,
+    ClipboardImage = 0x51,
+    ClipboardFileOffer = 0x52,
+    ClipboardFileChunk = 0x53,
+    ClipboardFileComplete = 0x54,
+    ClipboardFileCancel = 0x55
 }

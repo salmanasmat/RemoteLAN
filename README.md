@@ -1,7 +1,7 @@
 # RemoteLAN
 
 [![Website](https://img.shields.io/badge/Website-salmanasmat.com-2563eb?style=flat)](https://www.salmanasmat.com/projects/remotelan/)
-[![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](https://semver.org)
+[![Version](https://img.shields.io/badge/version-1.6.0-blue.svg)](https://semver.org)
 [![Downloads](https://img.shields.io/github/downloads/salmanasmat/RemoteLAN/total.svg)](https://github.com/salmanasmat/RemoteLAN/releases)
 [![Target](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/download/dotnet/8.0)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078d4.svg)](https://www.microsoft.com/windows)
@@ -21,6 +21,10 @@ A high-performance, custom, LAN-only remote desktop tool for internal office use
 - **Continuous Auto-Discovery & Multi-NIC Deduplication**: Automatically discovers active RemoteLAN PCs on your subnet in the background using persistent, stable Machine GUIDs (`agent.id`). Multi-homed machines (Ethernet + Wi-Fi) are deduplicated into exactly one tile per machine ID, automatically prioritizing wired Ethernet over Wi-Fi with overridable adapter selection.
 - **Zero Disk Thrashing & High-Performance Idle Architecture**: Eliminates 100% HDD active time. LAN discovery pings update timestamps strictly in-memory, writing to disk only upon structural device changes. Scheduled task verification is cached in-memory, and supervisor process polling uses native Win32 exit codes with exponential backoff.
 - **Pre-Logon Lock Screen Remote Access & Headless Server (RustDesk-Aligned)**: Seamless remote access to headless and locked machines immediately after reboot without requiring prior local Windows logon. Runs a lightweight background daemon (`--server`) with socket listeners and screen capture ready before user login, with zero GUI overhead and lazy WPF window materialization on demand.
+- **Bidirectional Clipboard Synchronization (Text, Images & Files/Folders)**: Automatic TeamViewer-style copy-paste between Host and Client during active desktop sessions:
+  - **Text & Screenshots**: Instantly syncs Unicode text and copied images (PNG-encoded) in both directions with dual sequence-number + SHA-256 loop prevention so updates never echo back.
+  - **Explorer Files & Folders (`CF_HDROP`)**: Copy single files, multiple files, or nested folders in File Explorer on one PC and press `Ctrl+V` directly on the other. Files stream in 256 KB chunks so video and input stay responsive, with a live progress pill and Cancel button in the `SessionWindow` status bar, path-traversal protection, configurable size cap (default 256 MB, up to 1 GB in **Settings → General & System**), and automatic temp staging cleanup on disconnect.
+  - **Headless & Per-Session Control**: Runs on a dedicated STA Win32 `WM_CLIPBOARDUPDATE` listener that works even when the host runs headlessly under `SYSTEM`, with an on/off toggle in the session `⚡ Actions ▾` menu and granular toggles in Settings.
 - **In-Session Ephemeral Chat (AnyDesk/TeamViewer Style)**: Full bidirectional text messaging between controller and agent during an active remote session:
   - **Zero-Footprint Ephemeral Lifetime**: Pure in-memory architecture (`ChatViewModel`) with no files, logs, or persistent storage. Completely wiped the instant the session disconnects.
   - **Controller Slide-Out Drawer**: Collapsible chat panel integrated directly into `SessionWindow` with unread message badges on the top toolbar and live typing indicators.
@@ -66,8 +70,8 @@ A high-performance, custom, LAN-only remote desktop tool for internal office use
   - **Apple Safari TLS & SAN Compliance**: Automatically generates and manages self-signed X.509 certificates with Subject Alternative Names (SAN) for all local IPv4 addresses and 365-day validity limits (complying strictly with Apple iOS 13+ / macOS 10.15+ TLS rules), plus one-tap `/cert` profile download.
   - **Windows Firewall Integration**: Automatically checks and configures inbound TCP firewall rules for port 8443 across all network profiles (including Public Wi-Fi) with one-click in-app elevation.
   - **Unified Security & Lockout**: Directly shares RemoteLAN's `PinManager` (PIN rotation & permanent unattended password) and `SettingsManager` brute-force lockout rules.
-- **About Section & Developer Credentials**: Built-in About view providing project details (v1.5.0, GPL-3.0 open source license, technical architecture) and developer credentials (**Salman Asmat**).
-- **Semantic Versioning**: Adheres strictly to [SemVer 2.0.0](https://semver.org) (Current version: `1.5.0`).
+- **About Section & Developer Credentials**: Built-in About view providing project details (v1.6.0, GPL-3.0 open source license, technical architecture) and developer credentials (**Salman Asmat**).
+- **Semantic Versioning**: Adheres strictly to [SemVer 2.0.0](https://semver.org) (Current version: `1.6.0`).
 
 ---
 
@@ -80,7 +84,7 @@ RemoteLAN/
 │   ├── RemoteLAN/                    # Primary Unified AnyDesk-style Application (Host + Client Viewport + WebBridge)
 │   └── RemoteLAN.Protocol/           # Shared wire protocol, framing, messages, discovery models
 └── tests/
-    └── RemoteLAN.Tests/              # Automated unit, discovery, security, power, input pipeline, and WebBridge test suite (135 tests)
+    └── RemoteLAN.Tests/              # Automated unit, discovery, security, power, input pipeline, clipboard, and WebBridge test suite (148 tests)
 ```
 
 ### Network Protocols
@@ -109,6 +113,14 @@ All authentication, desktop video frames, and remote mouse/keyboard inputs multi
 - `0x35` — `SendCtrlAltDel` (Remote CAD / wake sign-in screen command)
 - `0x36` — `PowerAction` (Remote system Lock, Sleep, Restart, Shutdown)
 - `0x37` — `UnlockWithOsPassword` (Windows OS lock screen auto-unlock with hardware scan code keystroke injection)
+- `0x40` — `ChatMessage` (In-session ephemeral chat message)
+- `0x41` — `ChatTypingIndicator` (In-session chat typing indicator)
+- `0x50` — `ClipboardText` (Bidirectional Unicode text clipboard sync)
+- `0x51` — `ClipboardImage` (Bidirectional PNG image clipboard sync)
+- `0x52` — `ClipboardFileOffer` (File/folder clipboard batch manifest)
+- `0x53` — `ClipboardFileChunk` (256 KB streamed file chunk)
+- `0x54` — `ClipboardFileComplete` (File batch completion signal)
+- `0x55` — `ClipboardFileCancel` (Cancel in-flight clipboard file transfer)
 
 #### 3. WebBridge Browser Access (HTTPS / WSS Port 8443)
 - **HTTP GET `/` & `/index.html`**: Serves the touch-first responsive HTML5/JS single-page web client.
@@ -149,7 +161,7 @@ To compile and package the standalone Windows installer:
 ```
 
 The compiled installer is output to:
-`dist/RemoteLAN_Setup_v1.5.0.exe`
+`dist/RemoteLAN_Setup_v1.6.0.exe`
 
 - **Fully Self-Contained (.NET 8 Runtime Included)**: Bundles the complete .NET 8 desktop runtime and CoreCLR libraries directly inside the installer — no separate .NET installation or download required.
 - **Clean Upgrades**: Automatically terminates running processes, cleans old version binaries, and preserves user credentials in `%ProgramData%\RemoteLAN`.

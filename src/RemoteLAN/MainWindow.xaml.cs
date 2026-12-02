@@ -553,7 +553,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                Clipboard.SetText(item.IpAddress);
+                System.Windows.Clipboard.SetText(item.IpAddress);
                 if (sender is Button btn)
                 {
                     string oldText = btn.Content?.ToString() ?? "Copy";
@@ -574,7 +574,7 @@ public partial class MainWindow : Window
 
         try
         {
-            Clipboard.SetText(_server.PinManager.CurrentPin);
+            System.Windows.Clipboard.SetText(_server.PinManager.CurrentPin);
             if (sender is Button btn)
             {
                 string oldText = btn.Content?.ToString() ?? "Copy";
@@ -823,7 +823,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                Clipboard.SetText(agent.IpAddress);
+                System.Windows.Clipboard.SetText(agent.IpAddress);
                 SetStatus($"Copied IP ({agent.IpAddress}) to clipboard", Color.FromRgb(16, 185, 129));
             }
             catch { }

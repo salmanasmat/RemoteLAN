@@ -129,6 +129,20 @@ public partial class SettingsWindow : Window
             <= 30 => 2,
             _ => 3        // 60 FPS
         };
+
+        // 6. Clipboard Synchronization
+        bool clipEnabled = _settingsManager.ClipboardSyncEnabled;
+        ClipboardSyncEnabledCheckBox.IsChecked = clipEnabled;
+        ClipboardFileConfigArea.IsEnabled = clipEnabled;
+        ClipboardFileSyncEnabledCheckBox.IsChecked = _settingsManager.ClipboardFileSyncEnabled;
+        ClipboardMaxSizeComboBox.SelectedIndex = _settingsManager.ClipboardMaxFileTransferMb switch
+        {
+            <= 50 => 0,
+            <= 100 => 1,
+            <= 256 => 2,
+            <= 512 => 3,
+            _ => 4
+        };
     }
 
     private void UpdateLockoutCount()
@@ -374,7 +388,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            Clipboard.SetText(WebBridgeUrlText.Text);
+            System.Windows.Clipboard.SetText(WebBridgeUrlText.Text);
             CopyWebBridgeUrlBtn.Content = "Copied!";
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             timer.Tick += (s, args) =>
@@ -572,6 +586,39 @@ public partial class SettingsWindow : Window
         _settingsManager.StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true;
     }
 
+    private void ClipboardSyncEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+
+        bool enabled = ClipboardSyncEnabledCheckBox.IsChecked == true;
+        _settingsManager.ClipboardSyncEnabled = enabled;
+        ClipboardFileConfigArea.IsEnabled = enabled;
+    }
+
+    private void ClipboardFileSyncEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+
+        _settingsManager.ClipboardFileSyncEnabled = ClipboardFileSyncEnabledCheckBox.IsChecked == true;
+    }
+
+    private void ClipboardMaxSizeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+
+        int maxMb = ClipboardMaxSizeComboBox.SelectedIndex switch
+        {
+            0 => 50,
+            1 => 100,
+            2 => 256,
+            3 => 512,
+            4 => 1024,
+            _ => 256
+        };
+
+        _settingsManager.ClipboardMaxFileTransferMb = maxMb;
+    }
+
     // =========================================================================
     // ABOUT & DEVELOPER ACTIONS
     // =========================================================================
@@ -580,7 +627,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            Clipboard.SetText("hello@salmanasmat.com");
+            System.Windows.Clipboard.SetText("hello@salmanasmat.com");
             MessageBox.Show("Developer email (hello@salmanasmat.com) copied to clipboard.", "Contact Developer", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch { }

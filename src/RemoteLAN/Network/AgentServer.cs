@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using RemoteLAN.Capture;
+using RemoteLAN.Clipboard;
 using RemoteLAN.Discovery;
 using RemoteLAN.Input;
 using RemoteLAN.Security;
@@ -23,6 +24,7 @@ public sealed class AgentServer : IDisposable
     private readonly IInputInjector _inputInjector;
     private readonly NetworkFrameWriter _writer;
     private readonly AgentDiscoveryResponder _discoveryResponder;
+    private readonly ClipboardSyncManager _clipboardSync;
     private WebBridgeServer? _webBridgeServer;
 
     private TcpListener? _listener;
@@ -50,9 +52,11 @@ public sealed class AgentServer : IDisposable
     public event Action<ChatMessagePayload>? ChatMessageReceived;
     public event Action? ControllerTypingStarted;
     public event Action? ChatSessionEnded;
+    public event Action<ClipboardTransferProgressEventArgs>? ClipboardProgressChanged;
 
     public PinManager PinManager => _pinManager;
     public WebBridgeServer? WebBridgeServer => _webBridgeServer;
+    public ClipboardSyncManager ClipboardSync => _clipboardSync;
 
     private bool _unattendedKeepAwakeAcquired;
 
@@ -64,7 +68,8 @@ public sealed class AgentServer : IDisposable
         bool unattendedAccessEnabled = false, 
         string? unattendedPassword = null,
         SettingsManager? settingsManager = null,
-        IInputInjector? inputInjector = null)
+        IInputInjector? inputInjector = null,
+        IClipboardProvider? clipboardProvider = null)
     {
         _port = port;
         _settingsManager = settingsManager;
@@ -74,6 +79,24 @@ public sealed class AgentServer : IDisposable
         _inputInjector = inputInjector ?? new InputInjector();
         _writer = new NetworkFrameWriter();
         _discoveryResponder = new AgentDiscoveryResponder(_port, discoveryPort);
+
+        bool ownsClipboardProvider = clipboardProvider == null;
+        _clipboardSync = new ClipboardSyncManager(
+            clipboardProvider ?? new WindowsClipboardService(),
+            new ClipboardSyncCallbacks
+            {
+                SendTextAsync = SendClipboardTextAsync,
+                SendImageAsync = SendClipboardImageAsync,
+                SendFileOfferAsync = SendClipboardFileOfferAsync,
+                SendFileChunkAsync = SendClipboardFileChunkAsync,
+                SendFileCompleteAsync = SendClipboardFileCompleteAsync,
+                SendFileCancelAsync = SendClipboardFileCancelAsync,
+                IsSyncEnabled = () => _settingsManager?.ClipboardSyncEnabled ?? true,
+                IsFileSyncEnabled = () => _settingsManager?.ClipboardFileSyncEnabled ?? true,
+                MaxFileTransferBytes = () => (long)(_settingsManager?.ClipboardMaxFileTransferMb ?? 256) * 1024L * 1024L
+            },
+            ownsProvider: ownsClipboardProvider);
+        _clipboardSync.ProgressChanged += args => ClipboardProgressChanged?.Invoke(args);
 
         _pinManager.UnattendedAccessChanged += UpdateUnattendedPowerState;
         if (unattendedAccessEnabled)
@@ -411,11 +434,14 @@ public sealed class AgentServer : IDisposable
             SystemPowerManager.AcquireKeepAwake();
             SystemPowerManager.WakeDisplay();
 
-            // Expose session stream for outbound chat sends
+            // Expose session stream for outbound chat & clipboard sends
             lock (_sessionStreamLock)
             {
                 _sessionStream = networkStream;
             }
+
+            // Start bidirectional clipboard sync for this session
+            _clipboardSync.StartSession();
 
             // Associate input injector with new session generation
             int sessionId = Interlocked.Increment(ref _sessionGeneration);
@@ -447,6 +473,9 @@ public sealed class AgentServer : IDisposable
         }
         finally
         {
+            // Stop clipboard sync and clean up session staging files
+            _clipboardSync.StopSession();
+
             // Clear session stream — wipes the outbound-chat path and all references
             lock (_sessionStreamLock)
             {
@@ -631,6 +660,60 @@ public sealed class AgentServer : IDisposable
                     case MessageType.ChatTypingIndicator:
                         ControllerTypingStarted?.Invoke();
                         break;
+
+                    case MessageType.ClipboardText:
+                        try
+                        {
+                            var clipText = ClipboardTextPayload.Deserialize(payload);
+                            _clipboardSync.HandleIncomingText(clipText);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
+
+                    case MessageType.ClipboardImage:
+                        try
+                        {
+                            var clipImg = ClipboardImagePayload.Deserialize(payload);
+                            _clipboardSync.HandleIncomingImage(clipImg);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
+
+                    case MessageType.ClipboardFileOffer:
+                        try
+                        {
+                            var offer = ClipboardFileOfferPayload.Deserialize(payload);
+                            await _clipboardSync.HandleIncomingFileOfferAsync(offer).ConfigureAwait(false);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
+
+                    case MessageType.ClipboardFileChunk:
+                        try
+                        {
+                            var chunk = ClipboardFileChunkPayload.Deserialize(payload);
+                            _clipboardSync.HandleIncomingFileChunk(chunk);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
+
+                    case MessageType.ClipboardFileComplete:
+                        try
+                        {
+                            var complete = ClipboardFileCompletePayload.Deserialize(payload);
+                            _clipboardSync.HandleIncomingFileComplete(complete);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
+
+                    case MessageType.ClipboardFileCancel:
+                        try
+                        {
+                            var cancel = ClipboardFileCancelPayload.Deserialize(payload);
+                            _clipboardSync.HandleIncomingFileCancel(cancel);
+                        }
+                        catch { /* malformed payload — discard */ }
+                        break;
                 }
             }
             catch (OperationCanceledException)
@@ -693,9 +776,43 @@ public sealed class AgentServer : IDisposable
         catch { }
     }
 
+    private async ValueTask SendSessionFrameAsync(MessageType type, byte[] payload)
+    {
+        NetworkStream? stream;
+        lock (_sessionStreamLock)
+        {
+            stream = _sessionStream;
+        }
+        if (stream == null) return;
+        try
+        {
+            await _writer.WriteFrameAsync(stream, type, payload).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    public ValueTask SendClipboardTextAsync(ClipboardTextPayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardText, payload.Serialize());
+
+    public ValueTask SendClipboardImageAsync(ClipboardImagePayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardImage, payload.Serialize());
+
+    public ValueTask SendClipboardFileOfferAsync(ClipboardFileOfferPayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardFileOffer, payload.Serialize());
+
+    public ValueTask SendClipboardFileChunkAsync(ClipboardFileChunkPayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardFileChunk, payload.Serialize());
+
+    public ValueTask SendClipboardFileCompleteAsync(ClipboardFileCompletePayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardFileComplete, payload.Serialize());
+
+    public ValueTask SendClipboardFileCancelAsync(ClipboardFileCancelPayload payload) =>
+        SendSessionFrameAsync(MessageType.ClipboardFileCancel, payload.Serialize());
+
     public void Dispose()
     {
         Stop();
+        _clipboardSync.Dispose();
         if (_unattendedKeepAwakeAcquired)
         {
             _unattendedKeepAwakeAcquired = false;

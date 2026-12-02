@@ -148,7 +148,7 @@
                 </StackPanel>
 
                 <!-- Sidebar Footer Note -->
-                <TextBlock Grid.Row="2" Text="RemoteLAN v1.5.0" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+                <TextBlock Grid.Row="2" Text="RemoteLAN v1.6.0" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Center"/>
             </Grid>
         </Border>
 
@@ -376,6 +376,45 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Clipboard Synchronization Card -->
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Clipboard Synchronization" FontSize="14" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,8"/>
+
+                            <CheckBox x:Name="ClipboardSyncEnabledCheckBox" Content="Enable automatic bidirectional clipboard sync (Text &amp; Images)"
+                                      FontWeight="SemiBold" FontSize="12" Foreground="#1E293B" Cursor="Hand" Margin="0,0,0,4"
+                                      Checked="ClipboardSyncEnabledCheckBox_Changed" Unchecked="ClipboardSyncEnabledCheckBox_Changed"/>
+                            <TextBlock Text="Automatically syncs copied text and screenshots between host and client during active sessions."
+                                       FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,12"/>
+
+                            <StackPanel x:Name="ClipboardFileConfigArea">
+                                <CheckBox x:Name="ClipboardFileSyncEnabledCheckBox" Content="Allow file &amp; folder copy-paste via clipboard"
+                                          FontWeight="SemiBold" FontSize="12" Foreground="#1E293B" Cursor="Hand" Margin="0,0,0,4"
+                                          Checked="ClipboardFileSyncEnabledCheckBox_Changed" Unchecked="ClipboardFileSyncEnabledCheckBox_Changed"/>
+                                <TextBlock Text="Enables copying files or folders in File Explorer on one PC and pasting them directly on the other."
+                                           FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                <Grid Margin="0,2,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="260"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="Maximum file clipboard size" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
+                                        <TextBlock Text="Safety cap per clipboard copy batch to avoid saturating LAN or temp storage." FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="1" x:Name="ClipboardMaxSizeComboBox" Height="34" VerticalContentAlignment="Center" SelectionChanged="ClipboardMaxSizeComboBox_SelectionChanged">
+                                        <ComboBoxItem Content="50 MB"/>
+                                        <ComboBoxItem Content="100 MB"/>
+                                        <ComboBoxItem Content="256 MB (Default)"/>
+                                        <ComboBoxItem Content="512 MB"/>
+                                        <ComboBoxItem Content="1 GB"/>
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <!-- Network Ports Card -->
                     <Border Style="{StaticResource CardBorderStyle}">
                         <StackPanel>
@@ -554,7 +593,7 @@
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="RemoteLAN" FontSize="22" FontWeight="Bold" Foreground="#0F172A"/>
                                      <Border Background="#E0F2FE" CornerRadius="4" Padding="8,2" Margin="12,0,0,0" VerticalAlignment="Center">
-                                          <TextBlock Text="v1.5.0" FontSize="11" FontWeight="Bold" Foreground="#0284C7"/>
+                                          <TextBlock Text="v1.6.0" FontSize="11" FontWeight="Bold" Foreground="#0284C7"/>
                                      </Border>
                                 </StackPanel>
                                 <TextBlock Text="High-Performance Peer-to-Peer Remote Desktop for Windows" FontSize="12" FontWeight="SemiBold" Foreground="#2563EB" Margin="0,2,0,4"/>

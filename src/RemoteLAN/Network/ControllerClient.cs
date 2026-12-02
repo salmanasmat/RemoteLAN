@@ -35,6 +35,12 @@ public sealed class ControllerClient : IDisposable
     public event Action<int, int>? ScreenResolutionReceived;
     public event Action<ChatMessagePayload>? ChatMessageReceived;
     public event Action? RemoteTypingStarted;
+    public event Action<ClipboardTextPayload>? ClipboardTextReceived;
+    public event Action<ClipboardImagePayload>? ClipboardImageReceived;
+    public event Action<ClipboardFileOfferPayload>? ClipboardFileOfferReceived;
+    public event Action<ClipboardFileChunkPayload>? ClipboardFileChunkReceived;
+    public event Action<ClipboardFileCompletePayload>? ClipboardFileCompleteReceived;
+    public event Action<ClipboardFileCancelPayload>? ClipboardFileCancelReceived;
 
     public void UpdateRemoteResolution(int width, int height)
     {
@@ -169,6 +175,60 @@ public sealed class ControllerClient : IDisposable
                 else if (type == MessageType.ChatTypingIndicator)
                 {
                     RemoteTypingStarted?.Invoke();
+                }
+                else if (type == MessageType.ClipboardText)
+                {
+                    try
+                    {
+                        var msg = ClipboardTextPayload.Deserialize(payload);
+                        ClipboardTextReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
+                }
+                else if (type == MessageType.ClipboardImage)
+                {
+                    try
+                    {
+                        var msg = ClipboardImagePayload.Deserialize(payload);
+                        ClipboardImageReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
+                }
+                else if (type == MessageType.ClipboardFileOffer)
+                {
+                    try
+                    {
+                        var msg = ClipboardFileOfferPayload.Deserialize(payload);
+                        ClipboardFileOfferReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
+                }
+                else if (type == MessageType.ClipboardFileChunk)
+                {
+                    try
+                    {
+                        var msg = ClipboardFileChunkPayload.Deserialize(payload);
+                        ClipboardFileChunkReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
+                }
+                else if (type == MessageType.ClipboardFileComplete)
+                {
+                    try
+                    {
+                        var msg = ClipboardFileCompletePayload.Deserialize(payload);
+                        ClipboardFileCompleteReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
+                }
+                else if (type == MessageType.ClipboardFileCancel)
+                {
+                    try
+                    {
+                        var msg = ClipboardFileCancelPayload.Deserialize(payload);
+                        ClipboardFileCancelReceived?.Invoke(msg);
+                    }
+                    catch { /* malformed payload — discard silently */ }
                 }
             }
         }
@@ -319,6 +379,34 @@ public sealed class ControllerClient : IDisposable
         }
         catch { }
     }
+
+    private async ValueTask SendFrameIfConnectedAsync(MessageType type, byte[] payload)
+    {
+        if (State != ControllerState.Connected || _networkStream == null) return;
+        try
+        {
+            await _writer.WriteFrameAsync(_networkStream, type, payload).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    public ValueTask SendClipboardTextAsync(ClipboardTextPayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardText, payload.Serialize());
+
+    public ValueTask SendClipboardImageAsync(ClipboardImagePayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardImage, payload.Serialize());
+
+    public ValueTask SendClipboardFileOfferAsync(ClipboardFileOfferPayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardFileOffer, payload.Serialize());
+
+    public ValueTask SendClipboardFileChunkAsync(ClipboardFileChunkPayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardFileChunk, payload.Serialize());
+
+    public ValueTask SendClipboardFileCompleteAsync(ClipboardFileCompletePayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardFileComplete, payload.Serialize());
+
+    public ValueTask SendClipboardFileCancelAsync(ClipboardFileCancelPayload payload) =>
+        SendFrameIfConnectedAsync(MessageType.ClipboardFileCancel, payload.Serialize());
 
     public void Disconnect(string reason = "Disconnected")
     {

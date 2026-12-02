@@ -166,7 +166,7 @@ public partial class WebBridgeQrWindow : Window
     {
         try
         {
-            Clipboard.SetText(UrlTextBlock.Text);
+            System.Windows.Clipboard.SetText(UrlTextBlock.Text);
             CopyUrlBtn.Content = "Copied!";
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             timer.Tick += (s, args) =>
@@ -183,7 +183,7 @@ public partial class WebBridgeQrWindow : Window
     {
         try
         {
-            Clipboard.SetText(PinTextBlock.Text);
+            System.Windows.Clipboard.SetText(PinTextBlock.Text);
             CopyPinBtn.Content = "Copied!";
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             timer.Tick += (s, args) =>

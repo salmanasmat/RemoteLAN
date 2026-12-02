@@ -36,6 +36,11 @@ public sealed class SettingsManager
         public bool WebBridgeEnabled { get; set; } = false;
         public int WebBridgePort { get; set; } = 8443;
         public int WebBridgeFps { get; set; } = 15;
+
+        // Bidirectional Clipboard Synchronization
+        public bool ClipboardSyncEnabled { get; set; } = true;
+        public bool ClipboardFileSyncEnabled { get; set; } = true;
+        public int ClipboardMaxFileTransferMb { get; set; } = 256;
     }
 
     public sealed class DiscoveredDeviceHistoryItem
@@ -215,6 +220,24 @@ public sealed class SettingsManager
                 SaveLocked();
             }
         }
+    }
+
+    public bool ClipboardSyncEnabled
+    {
+        get { lock (_lock) return _data.ClipboardSyncEnabled; }
+        set { lock (_lock) { _data.ClipboardSyncEnabled = value; SaveLocked(); } }
+    }
+
+    public bool ClipboardFileSyncEnabled
+    {
+        get { lock (_lock) return _data.ClipboardFileSyncEnabled; }
+        set { lock (_lock) { _data.ClipboardFileSyncEnabled = value; SaveLocked(); } }
+    }
+
+    public int ClipboardMaxFileTransferMb
+    {
+        get { lock (_lock) return _data.ClipboardMaxFileTransferMb; }
+        set { lock (_lock) { _data.ClipboardMaxFileTransferMb = Math.Clamp(value, 10, 2048); SaveLocked(); } }
     }
 
     public bool IsIpLockedOut(string ip, out TimeSpan remaining)
