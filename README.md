@@ -1,5 +1,6 @@
 # RemoteLAN
 
+[![Website](https://img.shields.io/badge/Website-salmanasmat.com-2563eb?style=flat)](https://www.salmanasmat.com/projects/remotelan/)
 [![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)](https://semver.org)
 [![Downloads](https://img.shields.io/github/downloads/salmanasmat/RemoteLAN/total.svg)](https://github.com/salmanasmat/RemoteLAN/releases)
 [![Target](https://img.shields.io/badge/.NET-8.0-purple.svg)](https://dotnet.microsoft.com/download/dotnet/8.0)
@@ -7,6 +8,8 @@
 [![UI](https://img.shields.io/badge/UI-Light%20Mode-success.svg)](#)
 
 A high-performance, custom, LAN-only remote desktop tool for internal office use built with **C# / .NET 8 / WPF**, designed to work like **AnyDesk** — every installation can connect out to other machines or accept incoming connections over direct TCP sockets. Zero third-party cloud infrastructure or relay servers required.
+
+> Visit the official [RemoteLAN website](https://www.salmanasmat.com/projects/remotelan/) for feature highlights, WebBridge QR setup, port reference, and FAQ.
 
 <p align="center">
   <img src="RemoteLAN.png" alt="RemoteLAN Interface" width="900" />
@@ -114,6 +117,9 @@ All authentication, desktop video frames, and remote mouse/keyboard inputs multi
 - **WebSocket `/ws`**: High-performance bi-directional binary frame streaming (JPEG) and JSON input control protocol (`auth`, `mouse`, `scroll`, `key`, `special`).
 
 ## Quick Start
+
+### Download & Install
+Download the standalone Windows installer directly from the [official download link](https://www.salmanasmat.com/remotelan/download) or [GitHub Releases](https://github.com/salmanasmat/RemoteLAN/releases) (fully self-contained — no separate .NET runtime required).
 
 ### Prerequisites
 - [.NET 8.0 SDK or later](https://dotnet.microsoft.com/download/dotnet/8.0)
