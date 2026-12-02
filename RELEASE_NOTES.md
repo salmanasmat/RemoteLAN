@@ -1,5 +1,32 @@
 # Release Notes
 
+## [1.6.0] - 2026-12-02
+
+RemoteLAN **v1.6.0** introduces automatic, TeamViewer-style **Bidirectional Clipboard Synchronization** for Text, Images, and Files/Folders (resolving [`#2`](https://github.com/salmanasmat/RemoteLAN/issues/2)), along with dedicated Settings and per-session controls.
+
+### 🚀 New Features
+- **Bidirectional Clipboard Sync — Text, Images & Files/Folders (`#2`)**: Automatically syncs copied content between Host and Client during active desktop-to-desktop sessions:
+  - **Plain / Unicode Text (`CF_UNICODETEXT`)**: Instant bidirectional text copy-paste up to 2M characters.
+  - **Images & Screenshots (`CF_DIB` → PNG)**: Lossless PNG-encoded image sync up to 10 MB — take a screenshot with `Win+Shift+S` on one PC and press `Ctrl+V` directly in Paint, Word, or chat on the other.
+  - **Explorer Files & Folders (`CF_HDROP`)**: Copy single files, multiple files, or nested folder hierarchies in File Explorer on one PC and paste them directly with `Ctrl+V` on the other PC. Files stream in `256 KB` chunks so live screen video and mouse/keyboard input stay responsive.
+- **Session Controls & Inline Transfer Progress**:
+  - Added a `📋 Sync Clipboard (Text, Images & Files)` toggle in `SessionWindow`'s `⚡ Actions ▾` menu to pause/resume clipboard sync per session.
+  - Added a Light Mode inline transfer progress pill with progress bar and one-click **Cancel (`✕`)** button in the `SessionWindow` status bar for active file transfers.
+  - Added automatic focus-return sync so items copied locally while away from `SessionWindow` sync immediately when you switch back.
+- **Settings Configuration**: Added a **Clipboard Synchronization** card under **Settings → General & System** to toggle automatic clipboard sync, toggle file/folder transfer support, and configure the per-copy size cap (`50 MB`, `100 MB`, `256 MB` default, `512 MB`, or `1 GB`).
+
+### ⚡ Improvements & 🛡️ Security
+- **Headless & SYSTEM-Safe Win32 Clipboard Listener**: Implemented `WindowsClipboardService` on a dedicated STA thread using a message-only window (`HWND_MESSAGE` + `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE`), 80 ms debounce, 5-attempt lock retry loop, and lock-screen guard — working seamlessly even when `AgentServer` runs headlessly under `NT AUTHORITY\SYSTEM`.
+- **Dual Echo-Loop Prevention**: Combines Win32 `GetClipboardSequenceNumber()` with a SHA-256 content hash window so remote updates applied to the local clipboard never bounce back in an infinite loop.
+- **Path-Traversal Protection & Automatic Temp Cleanup**: Incoming clipboard files are strictly validated against directory traversal (`..`), rooted paths, drive letters, and NTFS alternate data streams (`:`), staged under `%TEMP%\RemoteLAN\Clipboard\<sessionId>\`, and automatically deleted on disconnect (with 24-hour stale folder pruning on startup).
+- **Phase 5 Wire Protocol (`0x50–0x55`)**: Added backward-compatible binary-framed messages (`ClipboardText`, `ClipboardImage`, `ClipboardFileOffer`, `ClipboardFileChunk`, `ClipboardFileComplete`, `ClipboardFileCancel`).
+
+### 📚 Documentation
+- Updated `README.md` with official website/download links, Bidirectional Clipboard Sync documentation, and the Phase 4 & Phase 5 protocol message reference.
+
+### 🧪 Automated Verification
+- Expanded the automated xUnit test suite to **148 passing tests** (`0 Warnings`, `0 Errors` in Debug and Release), adding full protocol round-trip tests, path-traversal security tests, end-to-end TCP bidirectional Text/Image/Multi-chunk File & Folder tests with echo-loop assertions, size-cap rejection tests, and `SettingsManager` persistence tests.
+
 ## [1.5.0] - 2026-12-01
 
 RemoteLAN **v1.5.0** introduces configurable and uncapped desktop streaming FPS (resolving [`#1`](https://github.com/salmanasmat/RemoteLAN/issues/1)), seamless post-unlock session auto-reconnect, a defense-in-depth lock-screen security guard for OS password auto-entry, and instant focus switching for already-active sessions.

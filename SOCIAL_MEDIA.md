@@ -1,5 +1,98 @@
 # Social Media Announcements
 
+## [1.6.0] - 2026-12-02
+
+### LinkedIn
+
+RemoteLAN v1.6.0 is now live!
+
+One of the most requested features from our community (GitHub Issue #2) — and honestly something I missed myself every single day while using the app — is finally here: automatic, TeamViewer-style Bidirectional Clipboard Synchronization!
+
+RemoteLAN is our open-source, zero-cloud, peer-to-peer LAN remote desktop tool for Windows built with C#, .NET 8, WPF, and DXGI.
+
+What is new in v1.6.0:
+
+1. Seamless Text and Screenshot Copy-Paste
+Copy text or capture a screenshot with Win+Shift+S on one PC and press Ctrl+V immediately on the other. Images are losslessly PNG-encoded and synced automatically in both directions with dual sequence-number and SHA-256 loop prevention so updates never echo back.
+
+2. Native Explorer File and Folder Copy-Paste
+Copy single files, multiple files, or entire nested folders in Windows Explorer on one machine and paste them directly into Explorer on the remote machine. Files stream in 256 KB chunks so your 60 FPS screen stream and mouse/keyboard input never stutter, with an inline progress bar and Cancel button right in the session status bar.
+
+3. Security and Cleanliness Built In
+Incoming files are strictly sanitized against path traversal and NTFS alternate data streams, staged cleanly in a per-session temp directory with a configurable size cap (default 256 MB, up to 1 GB in Settings), and wiped automatically when the session disconnects.
+
+4. Headless and SYSTEM-Safe Architecture
+Because RemoteLAN runs headlessly under SYSTEM for pre-logon access, we built a dedicated STA Win32 message-only clipboard listener (AddClipboardFormatListener) that works reliably with or without a main window open.
+
+Backed by 148 passing automated tests and a standalone Windows installer (RemoteLAN_Setup_v1.6.0.exe).
+
+Check out the release and source code on GitHub:
+https://github.com/salmanasmat/RemoteLAN
+
+#OpenSource #DotNet #CSharp #RemoteDesktop #WindowsDev #SysAdmin #SelfHosted #Networking #Update
+
+---
+
+### Reddit
+
+**Suggested Subreddits**:
+- r/csharp
+- r/dotnet
+- r/selfhosted
+- r/sysadmin
+- r/homelab
+- r/opensource
+- r/programming
+- r/windows
+
+**Post Title**:
+RemoteLAN v1.6.0 — Bidirectional Clipboard Sync for Text, Screenshots & Explorer Files/Folders over LAN (C# / .NET 8 / WPF)
+
+**Post Body**:
+Hey everyone!
+
+Just released **RemoteLAN v1.6.0** — our open-source, zero-cloud, peer-to-peer LAN remote desktop app for Windows built with C#, .NET 8, WPF, and DXGI.
+
+This release implements community feature request [`#2`](https://github.com/salmanasmat/RemoteLAN/issues/2): **automatic bidirectional copy-paste between host and client**, including **text, images/screenshots, and native Windows Explorer files & folders** (`CF_HDROP`).
+
+### How We Built It (Technical Highlights)
+
+1. **Headless-Safe Win32 Clipboard Listener (`WindowsClipboardService`)**
+   - RemoteLAN's `AgentServer` can run headlessly (no `MainWindow`) under `NT AUTHORITY\SYSTEM` in the interactive console session so you can connect at the Windows sign-in screen.
+   - Instead of hooking a WPF window handle, we spin up a dedicated `STA` background thread with a Win32 message-only window (`HWND_MESSAGE`) registered via `AddClipboardFormatListener` (`WM_CLIPBOARDUPDATE`), an 80 ms debounce, a 5-attempt retry loop for transient `CLIPBRD_E_CANT_OPEN` locks, and a lock-screen guard so we never touch the clipboard on `Winlogon`.
+
+2. **Echo-Loop Prevention**
+   - Writing a remote clipboard update locally triggers `WM_CLIPBOARDUPDATE` on the receiver. To guarantee zero ping-pong storms, we combine Win32 `GetClipboardSequenceNumber()` with a SHA-256 content hash window.
+
+3. **Native Explorer File & Folder Copy-Paste Without Starving Video/Input**
+   - Rather than brittle COM delayed-rendering streams that can hang Explorer on network drops, we recursively scan `CF_HDROP` items (skipping reparse points/symlinks), stream them over our framed TCP protocol (`0x50–0x55`) in **256 KB chunks** with yields between chunks, stage them into `%TEMP%\RemoteLAN\Clipboard\<sessionId>\<transferId>\`, and set `CF_HDROP` on the receiver.
+   - Result: `Ctrl+V` works natively in File Explorer, Desktop, VS Code, Paint, etc., while 60 FPS video and input keep flowing smoothly.
+   - Every relative path is validated against `..` traversal, rooted paths, drive letters, and NTFS alternate data streams (`:`), and the staging directory is automatically cleaned up on disconnect (plus 24h stale pruning on startup).
+
+4. **Per-Session & Settings Controls**
+   - Toggle clipboard sync live in the session `⚡ Actions ▾` menu, watch or cancel large file transfers via the inline status-bar progress pill, and configure file sync + size cap (`50 MB` – `1 GB`, default `256 MB`) in **Settings → General & System**.
+
+All **148 xUnit tests** (including end-to-end TCP bidirectional text, image, and multi-chunk nested folder tests) pass with zero warnings, and the self-contained Windows installer (`RemoteLAN_Setup_v1.6.0.exe`) is ready.
+
+GitHub: https://github.com/salmanasmat/RemoteLAN
+
+Would love your feedback or ideas for what to tackle next!
+
+---
+
+### X (Twitter)
+
+RemoteLAN v1.6.0 is out! 🚀
+
+📋 Auto bidirectional clipboard sync (Text, Screenshots & Files/Folders)
+⚡ 256 KB chunked streaming — zero video lag
+🛡️ Path-traversal guard & auto cleanup
+⚙️ Live toggle + size cap
+
+https://github.com/salmanasmat/RemoteLAN
+
+---
+
 ## [1.5.0] - 2026-12-01
 
 ### LinkedIn
